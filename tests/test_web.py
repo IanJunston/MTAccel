@@ -120,8 +120,16 @@ async def main() -> int:
             print(f"[文件] {size}B")
             ok = ok and size == done["size"]
 
-        # 重复启动应被拒绝（409）
+        # 状态接口：刷新页面后要靠它恢复任务信息
         async with aiohttp.ClientSession() as s:
+            async with s.get(BASE + "/api/state") as r:
+                j = await r.json()
+            has_task = (j.get("task") or {}).get("url") == SRC
+            has_probe = (j.get("probe") or {}).get("url") == SRC
+            has_version = bool(j.get("version"))
+            print(f"[状态] task={has_task} probe={has_probe} version={j.get('version')}")
+            ok = ok and has_task and has_probe and has_version
+
             async with s.post(BASE + "/api/start", json={"url": SRC, "output": OUT}) as r:
                 print(f"[重复启动] status={r.status}（预期 409 或已完成）")
                 ok = ok and r.status in (200, 409)

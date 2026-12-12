@@ -69,11 +69,13 @@ class MockServer:
         conn_limit: int | None,
         total: float | None,
         no_range: bool = False,
+        filename: str | None = None,
     ):
         self.size = size
         self.no_range = no_range
         self.per_conn = per_conn
         self.conn_limit = conn_limit
+        self.filename = filename
         self.bucket = Bucket(total)
         self.active = 0
         self.rejected = 0
@@ -100,6 +102,8 @@ class MockServer:
         }
         if not self.no_range:
             headers["Accept-Ranges"] = "bytes"
+        if self.filename:
+            headers["Content-Disposition"] = f'attachment; filename="{self.filename}"'
         return web.Response(status=200, headers=headers)
 
     async def handle_get(self, request: web.Request) -> web.StreamResponse:
@@ -135,6 +139,8 @@ class MockServer:
                 }
                 if not self.no_range:
                     headers["Accept-Ranges"] = "bytes"
+            if self.filename:
+                headers["Content-Disposition"] = f'attachment; filename="{self.filename}"'
 
             resp = web.StreamResponse(status=status, headers=headers)
             await resp.prepare(request)

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -41,6 +42,28 @@ class RateLimited(Exception):
     """服务器限流（429/503）：不算块失败，应立即降并发并退避重试。"""
 
 
+_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def safe_filename(name: str | None) -> str | None:
+    """把服务器给的文件名清洗成单段、可落盘的名字。
+
+    只取 basename，去掉 Windows 不允许的字符和控制符，拒绝 . / .. 与空名。
+    这样即使 Content-Disposition 里带了路径分隔符，也不会跳出下载目录。
+    """
+    if not name:
+        return None
+    name = str(name).replace("\\", "/").split("/")[-1].strip()
+    name = _UNSAFE_NAME.sub("_", name).strip(" .")
+    if not name or name in (".", ".."):
+        return None
+    # 给极端长文件名留出 .part / .part.json 后缀空间
+    if len(name) > 180:
+        root, ext = os.path.splitext(name)
+        name = root[: 180 - len(ext)] + ext
+    return name
+
+
 @dataclass
 class Options:
     chunk_size: int | None = None        # None = 自动
@@ -53,14 +76,16 @@ class Options:
     min_gain: float = 0.15
     progress_interval: float = 0.2
     insecure: bool = False               # 跳过 HTTPS 证书校验（仅对信任的站点）
+    auto_name: bool = False              # 用户没指定文件名时，用响应头里的真实文件名
 
 
 class TokenBucket:
     """令牌桶限速。"""
 
     def __init__(self, rate: float):
-        self.rate = float(rate)
-        self.tokens = float(rate)
+        self.rate = max(1.0, float(rate))
+        # 初始只给一小口（最多 256KB），避免刚启动时一次性冲出一整秒的额度
+        self.tokens = min(self.rate, 256 * 1024.0)
         self.last = time.monotonic()
 
     def set_rate(self, rate: float) -> None:
@@ -68,14 +93,24 @@ class TokenBucket:
         self.tokens = min(self.tokens, self.rate)
 
     async def consume(self, n: int) -> None:
-        while True:
+        """消耗 n 个字节的额度。
+
+        注意：n 可能大于桶容量（例如限速 100KB/s，但一次读回 256KB）。
+        旧实现用 ``tokens >= n`` 做循环条件，桶上限又小于 n，会永远等不到，
+        表现为「限速设得比块大小还低时下载卡死」。这里改成按缺口睡眠、
+        允许先欠账再慢慢还，任何 n 与 rate 的组合都能收敛。
+        """
+        n = max(0, int(n))
+        while n > 0:
             now = time.monotonic()
             self.tokens = min(self.rate, self.tokens + (now - self.last) * self.rate)
             self.last = now
-            if self.tokens >= n:
-                self.tokens -= n
-                return
-            await asyncio.sleep(min((n - self.tokens) / self.rate, 0.2))
+            if self.tokens > 0:
+                take = min(self.tokens, n)
+                self.tokens -= take
+                n -= take
+            if n > 0:
+                await asyncio.sleep(min(n / self.rate, 0.2))
 
 
 class Downloader:
@@ -104,6 +139,7 @@ class Downloader:
         self.done: list[bool] = []
         self.done_bytes: int = 0
         self.bytes_now: int = 0
+        self._base_bytes: int = 0          # 本次会话开始时已完成的字节（续传用）
         self.errors: int = 0
         self.rate_limited: int = 0
         self.failed: list[int] = []
@@ -181,6 +217,9 @@ class Downloader:
 
     async def run(self) -> dict | None:
         self._t_start = time.perf_counter()
+        # 限速桶必须在选择单流 / 分块之前就建好，否则单流模式会完全绕过限速
+        if self.opt.speed_limit:
+            self.bucket = TokenBucket(self.opt.speed_limit)
         connector = aiohttp.TCPConnector(
             limit=0,
             force_close=False,
@@ -223,6 +262,21 @@ class Downloader:
                     )
                     return None
 
+                # URL 里没有像样的文件名（比如 /download?id=123）时，
+                # 用探测到的 Content-Disposition 文件名替换，避免落到 download.bin
+                if self.opt.auto_name and pr.filename:
+                    better = safe_filename(pr.filename)
+                    if better:
+                        self.out_path = os.path.join(
+                            os.path.dirname(self.out_path) or ".", better
+                        )
+
+                # 探测期间用户就点了停止：不要再启动下载
+                if self._stop:
+                    await self.emit({"type": "state", "state": "paused"})
+                    return {"stopped": True, "failed": list(self.failed)}
+
+                await self.emit({"type": "state", "state": "running"})
                 if pr.can_parallel:
                     await self._run_parallel(session, pr)
                 else:
@@ -232,6 +286,12 @@ class Downloader:
                     self._save_state(force=True)
                     await self.emit({"type": "state", "state": "paused"})
                 return {"stopped": self._stop, "failed": list(self.failed)}
+        except StopRequested:
+            # 单流模式在读取循环里直接抛异常退出，若不在这里接住，
+            # 会被下面的通用分支当成错误弹「StopRequested」，体验很差。
+            self._save_state(force=True)
+            await self.emit({"type": "state", "state": "paused"})
+            return {"stopped": True, "failed": list(self.failed)}
         except asyncio.CancelledError:
             self._save_state(force=True)
             await self.emit({"type": "state", "state": "paused"})
@@ -239,7 +299,8 @@ class Downloader:
         except Exception as e:  # noqa: BLE001
             self._save_state(force=True)
             await self.emit({"type": "error", "message": f"{type(e).__name__}: {e}"})
-            raise
+            # 已经通过事件把错误告诉 UI 了，不再向上抛，避免面板再弹一次同样的错误
+            return None
 
     # ---------- 单流模式（服务器不支持 Range） ----------
 
@@ -250,10 +311,12 @@ class Downloader:
         await self.emit({
             "type": "plan", "mode": "single", "size": total,
             "chunk_size": 0, "total_chunks": 0, "resumed": False, "done_chunks": 0,
+            "path": self.out_path,
         })
         self._samples.clear()
         self._last_sample_t = 0.0
         self.bytes_now = 0
+        self._base_bytes = 0
         got = 0
         h = probe_mod.build_headers(self.headers)
         last_emit = 0.0
@@ -280,6 +343,7 @@ class Downloader:
                         await self._emit_progress(got, total, 1)
         if total and got != total:
             raise RuntimeError(f"单流下载不完整: {got}/{total}")
+        await self._emit_progress(got, total, 1)
         await self._finalize(pr, part)
 
     # ---------- 多连接分块模式 ----------
@@ -309,6 +373,7 @@ class Downloader:
         self.done_bytes = sum(
             planner.chunk_bytes(size, cs, i) for i, d in enumerate(done) if d
         )
+        self._base_bytes = self.done_bytes
 
         self._writer = writer_mod.PreallocatedFile(part, size)
         self._writer.prepare()
@@ -323,6 +388,7 @@ class Downloader:
             "type": "plan", "mode": "parallel", "size": size,
             "chunk_size": cs, "total_chunks": total_chunks,
             "resumed": resumed, "done_chunks": total_chunks - pending,
+            "path": self.out_path,
         })
         if resumed and pending:
             for i, d in enumerate(done):
@@ -333,7 +399,7 @@ class Downloader:
             await self._finalize(pr, part)
             return
 
-        if self.opt.speed_limit:
+        if self.opt.speed_limit and self.bucket is None:
             self.bucket = TokenBucket(self.opt.speed_limit)
 
         self._workers_n = min(self.opt.max_concurrency, pending)
@@ -381,6 +447,9 @@ class Downloader:
             })
             return
 
+        # 最后一个分块完成后进度循环可能已经退出，补一条 100% 进度，
+        # 保证前端与 /api/state 都不会停在「100% 但还差一块」
+        await self._emit_progress(self.done_bytes, self.total, 0)
         await self._finalize(pr, part)
 
     # ---------- worker ----------
@@ -470,6 +539,12 @@ class Downloader:
                     raise RuntimeError("服务器对 Range 请求返回 200，分块下载不可用")
                 if r.status != 206:
                     raise RuntimeError(f"HTTP {r.status}")
+                # 服务器可能无视 Range 从 0 开始回整段内容（少数 CDN 会这样）。
+                # 只核对“长度够不够”会把错位数据写进文件，必须核对起始偏移。
+                cr = r.headers.get("Content-Range") or ""
+                m = re.match(r"\s*bytes\s+(\d+)-\d+/", cr)
+                if m and int(m.group(1)) != start:
+                    raise RuntimeError(f"服务器返回的区间起点不对: {cr}")
                 fh.seek(start)
                 async for data in r.content.iter_chunked(256 * 1024):
                     if self._stop:
@@ -503,7 +578,9 @@ class Downloader:
     async def _emit_progress(self, confirmed: int, total: int, active: int) -> None:
         sp = self.speed_now()
         elapsed = time.perf_counter() - self._t_start
-        avg = confirmed / elapsed if elapsed > 0 else 0.0
+        # 平均速度只算本次会话真正下载的字节，续传时不要把上一次的进度算进来
+        session_done = max(0, confirmed - self._base_bytes)
+        avg = session_done / elapsed if elapsed > 0 else 0.0
         percent = (confirmed / total * 100.0) if total else 0.0
         remain = max(0, total - confirmed)
         eta = (remain / sp) if sp > 1 else None
@@ -582,12 +659,13 @@ class Downloader:
             self._resume.remove()
 
         elapsed = time.perf_counter() - self._t_start
+        session_done = max(0, self.total - self._base_bytes)
         await self.emit({
             "type": "done",
             "path": self.out_path,
             "size": self.total,
             "elapsed": round(elapsed, 2),
-            "avg_speed": round(self.total / elapsed, 1) if elapsed > 0 else 0,
+            "avg_speed": round(session_done / elapsed, 1) if elapsed > 0 else 0,
             "peak_speed": round(self.peak_speed, 1),
             "strategy": self.controller.history if self.controller else [],
         })

@@ -14,6 +14,29 @@ Day-to-day changes go under `[Unreleased]`; on release, turn it into
 
 <!-- Append changes for the next release here -->
 
+### Fixed
+
+- Rate limiting was ignored in single-stream mode (servers without Range support)
+- Stopping a single-stream download was reported as an error (`StopRequested`); it now pauses and keeps the `.part` file
+- Token bucket could hang forever when the rate limit was lower than the 256KB read size
+- Panel hash verification accepts `sha256:` / `md5:` prefixes, infers the algorithm from digest length, and reports a clear message on length mismatch
+- A finished download could show "100% but 16/20MB"; the final progress is now emitted and corrected with the total size
+- The engine and the panel no longer push the same error twice
+- Stopping during probing now cancels immediately instead of waiting for the DNS/connect timeout
+- Average speed after a resume only counts bytes downloaded in the current session
+- When the URL has no filename, the real `Content-Disposition` filename is used instead of always saving as `download.bin`
+- SSE reconnects no longer replay the entire history, preventing speed-chart jumps and duplicate strategy rows
+- Chunk responses now validate the `Content-Range` start offset so misaligned data cannot be written
+- Ctrl+C on Windows now runs the cleanup path instead of interrupting the server
+
+### Changed
+
+- Panel redesign: task-info card (link / save path / content type / ETag / chunk plan / verification / elapsed), probe results as capability chips, speed chart with axis and rate-limit line, chunk map with four-state counts
+- New recent-downloads list, persistent error banner, concurrency / speed-limit presets, clipboard paste, drag-and-drop links, copy-link button
+- Concurrency / speed limit / "ignore certificate errors" are remembered in `localStorage`
+- Finished stats are completed to 100%, ETA resets to zero, and `Esc` requests a stop
+- Relative output paths are constrained to the download directory; auto-detected filenames are sanitized for Windows
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

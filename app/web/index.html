@@ -3,233 +3,478 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多线程下载加速器</title>
+<title>MTAccel · 多线程下载加速器</title>
 <style>
   :root{
-    --bg:#0a0d13; --panel:#111722; --panel2:#0e131c; --line:#1d2634;
-    --tx:#e6edf7; --dim:#7b8a9f; --dim2:#4d5b70;
-    --cyan:#22d3ee; --violet:#a78bfa; --ok:#2dd4a7; --warn:#fbbf24; --err:#f87171;
+    --bg:#070b11; --bg2:#0a0f17; --panel:#0f1520; --panel2:#0b111a;
+    --line:#1b2637; --line2:#26354b;
+    --tx:#e8eef8; --dim:#8394ab; --dim2:#54647a;
+    --cyan:#22d3ee; --blue:#3b82f6; --violet:#a78bfa;
+    --ok:#2dd4a7; --warn:#fbbf24; --err:#f87171;
+    --radius:14px;
     --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{
+    min-height:100vh; color:var(--tx);
+    font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,"Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    font-size:14px; line-height:1.55; -webkit-font-smoothing:antialiased;
     background:
-      radial-gradient(900px 500px at 12% -10%, rgba(34,211,238,.10), transparent 60%),
-      radial-gradient(800px 500px at 88% 0%, rgba(167,139,250,.10), transparent 60%),
+      radial-gradient(1000px 560px at 10% -14%, rgba(34,211,238,.12), transparent 62%),
+      radial-gradient(900px 520px at 92% -6%, rgba(167,139,250,.11), transparent 60%),
+      radial-gradient(700px 500px at 50% 108%, rgba(59,130,246,.07), transparent 60%),
       var(--bg);
-    color:var(--tx);
-    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    font-size:14px; line-height:1.6; min-height:100vh;
-    -webkit-font-smoothing:antialiased;
   }
-  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
-  header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
-  .brand{display:flex;align-items:baseline;gap:12px}
-  .brand h1{font-size:20px;margin:0;letter-spacing:.5px}
-  .brand h1 span{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
-  .brand small{color:var(--dim);font-size:12px}
-  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
-    border:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim2);box-shadow:0 0 0 3px rgba(255,255,255,.03)}
-  .badge[data-s="running"] .dot,.badge[data-s="probing"] .dot{background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:pulse 1.4s infinite}
+  a{color:var(--cyan);text-decoration:none}
+  button{font-family:inherit}
+  .app{max-width:1240px;margin:0 auto;padding:26px 20px 56px}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .logo{
+    width:42px;height:42px;border-radius:12px;display:grid;place-items:center;flex:none;
+    font-weight:800;font-size:15px;letter-spacing:.5px;color:#04121a;
+    background:linear-gradient(135deg,var(--cyan),var(--violet));
+    box-shadow:0 10px 24px -12px rgba(34,211,238,.9);
+  }
+  .brand h1{margin:0;font-size:21px;letter-spacing:.2px;line-height:1.2}
+  .brand h1 span{
+    background:linear-gradient(90deg,var(--cyan),var(--violet));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .brand .sub{margin:2px 0 0;color:var(--dim);font-size:12px}
+  .topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .conn{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);
+    padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--panel2)}
+  .conn i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .conn[data-s="down"]{color:var(--warn);border-color:rgba(251,191,36,.35)}
+  .conn[data-s="down"] i{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  .badge{display:inline-flex;align-items:center;gap:9px;padding:7px 15px;border-radius:999px;
+    border:1px solid var(--line);background:var(--panel);color:var(--dim);
+    font-size:12.5px;font-variant-numeric:tabular-nums;transition:.2s}
+  .badge .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);box-shadow:0 0 0 4px rgba(255,255,255,.03)}
+  .badge[data-s="running"] .dot,.badge[data-s="probing"] .dot,.badge[data-s="verifying"] .dot{
+    background:var(--cyan);box-shadow:0 0 11px var(--cyan);animation:pulse 1.4s infinite}
+  .badge[data-s="done"]{color:#bff7e7;border-color:rgba(45,212,167,.4)}
   .badge[data-s="done"] .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .badge[data-s="paused"]{color:#ffe3a3;border-color:rgba(251,191,36,.35)}
   .badge[data-s="paused"] .dot{background:var(--warn)}
+  .badge[data-s="error"]{color:#ffc9c9;border-color:rgba(248,113,113,.4)}
   .badge[data-s="error"] .dot{background:var(--err);box-shadow:0 0 10px var(--err)}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.32}}
 
-  .card{background:linear-gradient(180deg,#131a26,#0f141d);border:1px solid var(--line);
-    border-radius:14px;padding:16px 18px;margin-bottom:14px;box-shadow:0 10px 30px -20px #000}
-  .card h3{margin:0 0 12px;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:.6px;text-transform:uppercase}
-  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
-  .card-head h3{margin:0}
+  /* ---------- 卡片 ---------- */
+  .card{
+    position:relative;background:linear-gradient(180deg,rgba(19,27,40,.92),rgba(13,18,27,.95));
+    border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;
+    box-shadow:0 18px 40px -30px #000;margin-bottom:14px;
+  }
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .card-head h2{margin:0;font-size:12.5px;font-weight:650;letter-spacing:.7px;color:var(--dim);text-transform:uppercase}
+  .note{font-size:12px;color:var(--dim)}
+  .mini-btn{
+    border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:8px;
+    font-size:11.5px;padding:5px 10px;cursor:pointer;transition:.16s;white-space:nowrap}
+  .mini-btn:hover{color:var(--tx);border-color:var(--line2);background:#141c29}
 
-  .input-row{display:flex;gap:10px;flex-wrap:wrap}
-  .input-row input[type=text]{
-    flex:1 1 420px;min-width:0;background:var(--panel2);border:1px solid var(--line);color:var(--tx);
-    padding:11px 14px;border-radius:10px;font-size:13.5px;font-family:var(--mono);outline:none;transition:.2s}
-  .input-row input[type=text]:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.12)}
-  .input-row input.small{flex:0 1 180px}
-  .btn{border:none;border-radius:10px;padding:11px 22px;font-size:13.5px;font-weight:600;cursor:pointer;
-    transition:.18s;font-family:inherit;white-space:nowrap}
-  .btn-primary{background:linear-gradient(135deg,var(--cyan),#3b82f6);color:#04121a;box-shadow:0 8px 20px -10px rgba(34,211,238,.8)}
-  .btn-primary:hover{filter:brightness(1.1);transform:translateY(-1px)}
+  /* ---------- 输入区 ---------- */
+  .hero{padding-bottom:14px}
+  .input-row{display:grid;grid-template-columns:minmax(0,1fr) 230px auto;gap:10px;align-items:end}
+  .field-lite{min-width:0}
+  .field-lite label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:6px;letter-spacing:.3px}
+  .field-lite label .opt{color:var(--dim2);font-weight:400;margin-left:4px}
+  .url-wrap{position:relative;display:flex;gap:8px}
+  .url-wrap input{flex:1;min-width:0}
+  input[type=text]{
+    width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--tx);
+    padding:11px 14px;border-radius:10px;font-size:13.5px;font-family:var(--mono);outline:none;transition:.18s}
+  input[type=text]:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.11)}
+  input[type=text]::placeholder{color:var(--dim2)}
+  .paste-btn{flex:none;padding:0 14px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--dim);cursor:pointer;font-size:12.5px;transition:.16s}
+  .paste-btn:hover{color:var(--tx);border-color:var(--cyan)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{border:none;border-radius:10px;padding:11px 20px;font-size:13.5px;font-weight:650;cursor:pointer;
+    transition:.16s;white-space:nowrap}
+  .btn-primary{color:#04121a;background:linear-gradient(135deg,var(--cyan),var(--blue));
+    box-shadow:0 10px 24px -14px rgba(34,211,238,.85)}
+  .btn-primary:hover{filter:brightness(1.08);transform:translateY(-1px)}
   .btn-ghost{background:var(--panel2);color:var(--tx);border:1px solid var(--line)}
-  .btn-ghost:hover{border-color:var(--dim);background:#151c28}
-  .btn:disabled{opacity:.42;cursor:not-allowed;transform:none;filter:none}
+  .btn-ghost:hover{border-color:var(--line2);background:#141c29}
+  .btn:disabled{opacity:.38;cursor:not-allowed;transform:none;filter:none}
+  .btn-sm{padding:9px 14px;font-size:12.5px}
 
-  .adv{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px}
+  .adv{margin-top:12px;border-top:1px dashed var(--line);padding-top:11px}
   .adv summary{cursor:pointer;font-size:12px;color:var(--dim);list-style:none;user-select:none;outline:none}
   .adv summary::-webkit-details-marker{display:none}
-  .adv summary:before{content:"\25B8";display:inline-block;margin-right:6px;transition:transform .2s}
+  .adv summary:before{content:"\25B8";display:inline-block;margin-right:7px;transition:transform .2s}
   .adv[open] summary:before{transform:rotate(90deg)}
   .adv summary:hover{color:var(--tx)}
-  .adv textarea{width:100%;margin-top:10px;min-height:66px;resize:vertical;background:var(--panel2);
+  .adv textarea{width:100%;margin-top:10px;min-height:64px;resize:vertical;background:var(--panel2);
     color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px 11px;
     font:12px/1.7 var(--mono);outline:none}
   .adv textarea:focus{border-color:var(--cyan)}
-  .adv .hint{font-size:11px;color:var(--dim);margin-top:7px;line-height:1.7}
+  .adv .hint,.field .hint{font-size:11px;color:var(--dim);margin-top:7px;line-height:1.7}
   .adv .hint code{background:var(--panel2);padding:1px 5px;border-radius:4px;color:var(--cyan)}
-  .progress-shell{height:10px;border-radius:999px;background:#0b1018;border:1px solid var(--line);overflow:hidden;margin:14px 0 6px}
-  .progress-bar{height:100%;width:0%;border-radius:999px;
-    background:linear-gradient(90deg,var(--cyan),var(--violet));transition:width .25s ease;box-shadow:0 0 16px rgba(34,211,238,.45)}
-  .progress-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .chk{display:flex;align-items:flex-start;gap:8px;margin-top:11px;font-size:12.5px;color:var(--dim);line-height:1.55;cursor:pointer}
+  .chk input{margin-top:3px;accent-color:#3aa0ff;cursor:pointer}
 
-  .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:14px}
-  .stat{background:linear-gradient(180deg,#131a26,#0f141d);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
-  .stat .k{font-size:11.5px;color:var(--dim);letter-spacing:.4px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .stat .v{font-size:19px;font-weight:650;font-variant-numeric:tabular-nums;font-family:var(--mono);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .stat .v.big{font-size:24px;background:linear-gradient(90deg,var(--cyan),var(--violet));
+  /* ---------- 错误横幅 ---------- */
+  .banner{margin-top:12px;display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;
+    border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.08);color:#ffd0d0;font-size:12.5px}
+  .banner[hidden]{display:none}
+  .banner .ico{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;
+    background:rgba(248,113,113,.2);color:#ffb4b4;font-weight:800;font-size:11px;margin-top:1px}
+  .banner .txt{flex:1;min-width:0;overflow-wrap:anywhere}
+  .banner .x{border:none;background:none;color:#ffb4b4;font-size:16px;cursor:pointer;line-height:1;padding:0 2px}
+
+  /* ---------- 进度 ---------- */
+  .progress-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-top:15px;flex-wrap:wrap}
+  .pct{font-size:30px;font-weight:750;line-height:1;font-family:var(--mono);
+    background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .progress-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:0;flex:1}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+    background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:11.5px;white-space:nowrap;
+    max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .chip b{color:var(--tx);font-weight:600}
+  .chip.ok{border-color:rgba(45,212,167,.35);color:#a9f0dd}
+  .chip.warn{border-color:rgba(251,191,36,.3);color:#ffe3a3;background:rgba(251,191,36,.06)}
+  .chip.note{white-space:normal;line-height:1.5;text-align:left;border-radius:9px;align-items:flex-start}
+  .path{font-family:var(--mono);font-size:11.5px;color:var(--dim);max-width:100%;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+  .pathlink{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  .pathlink:hover{color:var(--cyan)}
+  .progress-shell{height:11px;border-radius:999px;background:#0a1018;border:1px solid var(--line);
+    overflow:hidden;margin:11px 0 8px;position:relative}
+  .progress-bar{height:100%;width:0%;border-radius:999px;transition:width .25s ease;
+    background:linear-gradient(90deg,var(--cyan),var(--violet));
+    box-shadow:0 0 18px rgba(34,211,238,.45)}
+  .progress-foot{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim);
+    font-variant-numeric:tabular-nums}
+  .progress-foot b{color:var(--tx);font-weight:600}
+  .progress-foot .sep{width:1px;height:12px;background:var(--line)}
+
+  /* ---------- 指标 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .stat{background:linear-gradient(180deg,rgba(19,27,40,.9),rgba(13,18,27,.95));
+    border:1px solid var(--line);border-radius:12px;padding:12px 13px;min-width:0;overflow:hidden}
+  .stat .k{font-size:11px;color:var(--dim);letter-spacing:.35px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;margin-bottom:4px}
+  .stat .v{font-size:clamp(16px,1.8vw,21px);font-weight:680;font-family:var(--mono);
+    font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat .v.big{background:linear-gradient(90deg,var(--cyan),var(--violet));
     -webkit-background-clip:text;background-clip:text;color:transparent}
+  .stat .s{font-size:11px;color:var(--dim2);margin-top:2px;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .stat .s b{color:var(--dim);font-weight:600}
 
+  /* ---------- 两栏 ---------- */
+  .grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
+  .grid2 .card{margin-bottom:0}
   canvas{display:block;width:100%;border-radius:10px}
-  #speedChart{height:180px}
-  #chunkMap{height:150px;background:#0b1018;border:1px solid var(--line)}
+  #speedChart{height:206px}
+  #chunkMap{height:158px;background:#080d14;border:1px solid var(--line)}
 
-  .legend{display:flex;gap:14px;font-size:11.5px;color:var(--dim);align-items:center}
-  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  /* ---------- 任务信息 ---------- */
+  .info-list{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;font-size:12.5px}
+  .info-list dt{color:var(--dim);white-space:nowrap}
+  .info-list dd{margin:0;min-width:0;color:var(--tx);font-family:var(--mono);font-size:12px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
+  .info-list dd.wrap{white-space:normal;overflow-wrap:anywhere;direction:ltr;text-align:left}
+  .info-list dd.pathval{direction:rtl;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .info-list dd.urlval{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:left}
+  .info-list dd.dim{color:var(--dim);font-family:inherit;font-size:12px}
+  .info-empty{color:var(--dim2);font-size:12.5px}
 
-  #strategyList{max-height:220px;overflow:auto;font-family:var(--mono);font-size:12.3px}
+  /* ---------- 分块 ---------- */
+  .legend{display:flex;gap:12px;font-size:11.5px;color:var(--dim);align-items:center;flex-wrap:wrap}
+  .legend .lg{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+  .legend b{color:var(--tx);font-weight:600;font-variant-numeric:tabular-nums}
+  .chunk-foot{display:flex;justify-content:space-between;gap:12px;margin-top:7px;font-size:11.5px;color:var(--dim)}
+
+  /* ---------- 策略 ---------- */
+  .strategy-head,.srow{display:grid;grid-template-columns:64px 78px 100px 74px minmax(0,1fr);gap:10px;align-items:center}
+  .strategy-head{font-size:10.5px;color:var(--dim2);letter-spacing:.4px;padding:0 7px 6px;text-transform:uppercase}
+  #strategyList{max-height:236px;overflow:auto;font-family:var(--mono);font-size:12px}
   #strategyList::-webkit-scrollbar{width:8px}
-  #strategyList::-webkit-scrollbar-thumb{background:#1e2836;border-radius:4px}
-  .srow{display:grid;grid-template-columns:74px 70px 96px 96px 1fr;gap:10px;padding:5px 6px;border-radius:6px;align-items:center}
-  .srow:nth-child(odd){background:rgba(255,255,255,.017)}
-  .stag{font-size:11px;padding:1px 8px;border-radius:999px;justify-self:start;font-family:system-ui}
-  .stag.ramp{background:rgba(34,211,238,.12);color:var(--cyan)}
-  .stag.aimd{background:rgba(167,139,250,.14);color:var(--violet)}
-  .snum{color:var(--tx);font-variant-numeric:tabular-nums}
-  .sgain{color:var(--ok)}
+  #strategyList::-webkit-scrollbar-thumb{background:#1e2a3c;border-radius:4px}
+  #strategyList::-webkit-scrollbar-track{background:transparent}
+  .srow{padding:5px 7px;border-radius:7px}
+  .srow:nth-child(odd){background:rgba(255,255,255,.016)}
+  .stag{font-size:10.5px;padding:1px 8px;border-radius:999px;justify-self:start;font-family:system-ui;
+    border:1px solid transparent;white-space:nowrap}
+  .stag.ramp{background:rgba(34,211,238,.11);color:var(--cyan);border-color:rgba(34,211,238,.18)}
+  .stag.aimd{background:rgba(167,139,250,.13);color:var(--violet);border-color:rgba(167,139,250,.2)}
+  .snum{color:var(--tx);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .sgain{color:var(--ok);font-variant-numeric:tabular-nums;white-space:nowrap}
   .sgain.neg{color:var(--err)}
   .sreason{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .empty{color:var(--dim2);font-size:12.5px;padding:7px}
 
-  .settings{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:22px;align-items:end}
-  .field label{display:block;font-size:12px;color:var(--dim);margin-bottom:7px}
-  .field .val{color:var(--cyan);font-family:var(--mono)}
-  input[type=range]{width:100%;-webkit-appearance:none;height:4px;border-radius:999px;background:#1c2635;outline:none}
+  /* ---------- 设置 ---------- */
+  .settings{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:24px;align-items:start}
+  .field{min-width:0}
+  .field label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+    font-size:12px;color:var(--dim);margin-bottom:8px}
+  .field .val{color:var(--cyan);font-family:var(--mono);font-size:12.5px;font-weight:600}
+  input[type=range]{width:100%;-webkit-appearance:none;appearance:none;height:4px;border-radius:999px;
+    background:#1b2638;outline:none;cursor:pointer}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;
     background:var(--cyan);cursor:pointer;box-shadow:0 0 10px rgba(34,211,238,.7)}
-  .field input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--tx);
-    padding:8px 11px;border-radius:8px;font-size:12.5px;font-family:var(--mono);outline:none}
-  .field input[type=text]:focus{border-color:var(--cyan)}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border:none;border-radius:50%;
+    background:var(--cyan);cursor:pointer;box-shadow:0 0 10px rgba(34,211,238,.7)}
+  .quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .quick button{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:7px;
+    font-size:11px;padding:4px 9px;cursor:pointer;transition:.15s}
+  .quick button:hover{color:var(--tx);border-color:var(--line2)}
+  .quick button.on{color:#04121a;background:linear-gradient(135deg,var(--cyan),var(--violet));border-color:transparent;font-weight:650}
+  .field input[type=text]{padding:9px 11px;font-size:12.5px}
 
-  .note{font-size:12px;color:var(--dim);margin-top:8px}
-  .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:#1a2230;border:1px solid var(--line);
-    color:var(--tx);padding:11px 20px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.3s;z-index:99;max-width:80vw}
+  /* ---------- 历史 ---------- */
+  #historyList{display:flex;flex-direction:column;gap:1px}
+  .hrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;
+    padding:8px 8px;border-radius:8px;cursor:pointer;transition:.14s}
+  .hrow:hover{background:rgba(255,255,255,.035)}
+  .hrow .hn{min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hrow .hu{min-width:0;font-size:11px;color:var(--dim);font-family:var(--mono);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hrow .hm{font-size:11px;color:var(--dim2);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .hrow .hx{border:none;background:none;color:var(--dim2);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:5px}
+  .hrow .hx:hover{color:var(--err);background:rgba(248,113,113,.1)}
+
+  /* ---------- 页脚 / toast ---------- */
+  footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--dim2);
+    font-size:11.5px;padding:6px 4px 0}
+  footer code{font-family:var(--mono);color:var(--dim)}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,18px);
+    background:#182233;border:1px solid var(--line2);color:var(--tx);padding:11px 18px;border-radius:10px;
+    font-size:13px;opacity:0;pointer-events:none;transition:.28s;z-index:99;max-width:min(80vw,620px);
+    box-shadow:0 16px 40px -18px #000}
   .toast.show{opacity:1;transform:translate(-50%,0)}
-  .chk{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12.5px;color:var(--dim);line-height:1.6;cursor:pointer}
-  .chk input{margin-top:3px;accent-color:#3aa0ff;cursor:pointer}
-  .toast.err{border-color:rgba(248,113,113,.5);color:#fecaca}
-  .toast.ok{border-color:rgba(45,212,167,.5);color:#a7f3d0}
+  .toast.err{border-color:rgba(248,113,113,.5);color:#fecaca;background:#241418}
+  .toast.ok{border-color:rgba(45,212,167,.45);color:#b9f5e4;background:#0f211d}
 
+  /* ---------- 响应式 ---------- */
+  @media (max-width:1080px){
+    .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
   @media (max-width:900px){
-    .stats{grid-template-columns:repeat(3,1fr)}
-    .settings{grid-template-columns:1fr}
-    .srow{grid-template-columns:64px 56px 80px 80px 1fr}
+    .grid2{grid-template-columns:1fr}
+    .input-row{grid-template-columns:1fr}
+    .actions{justify-content:stretch}
+    .actions .btn{flex:1}
+    .settings{grid-template-columns:1fr;gap:20px}
+    .progress-meta{align-items:flex-start}
+    .chips{justify-content:flex-start}
+  }
+  @media (max-width:620px){
+    .app{padding:18px 13px 44px}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .strategy-head{display:none}
+    .srow{grid-template-columns:58px 1fr 84px;gap:7px}
+    .srow .sgain{display:none}
+    .sreason{grid-column:1 / -1;font-size:11px}
+    .pct{font-size:24px}
+    .brand h1{font-size:18px}
+    .info-list{grid-template-columns:88px minmax(0,1fr)}
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<div class="app">
+
+  <header class="topbar">
     <div class="brand">
-      <h1><span>MTAccel</span> 多线程下载加速器</h1>
-      <small>自适应并发 · 断点续传</small>
-    </div>
-    <div class="badge" id="badge" data-s="idle"><span class="dot"></span><span id="badgeText">空闲</span></div>
-  </header>
-
-  <section class="card">
-    <div class="input-row">
-      <input type="text" id="url" placeholder="https://example.com/file.iso  粘贴直链后回车" spellcheck="false">
-      <input type="text" id="outName" class="small" placeholder="保存文件名（可空）" spellcheck="false">
-      <button class="btn btn-primary" id="startBtn">开始下载</button>
-      <button class="btn btn-ghost" id="stopBtn" disabled>停止</button>
-    </div>
-    <details class="adv">
-      <summary>高级 · 自定义请求头（需要登录 / 防盗链的链接填这里）</summary>
-      <textarea id="headersInput" spellcheck="false" placeholder="每行一条，格式 Name: value&#10;例如：&#10;Cookie: session=xxxxx&#10;Referer: https://example.com/"></textarea>
-      <div class="hint">浏览器能下、这里却提示「需要登录」或「拿不到文件大小」，八成是缺 Cookie。在浏览器按 F12 → Network → 找到该文件的请求 → 右键 Copy → Copy as cURL，把里面的 <code>Cookie:</code> 整行贴进来即可。</div>
-      <label class="chk"><input type="checkbox" id="insecureInput"> 忽略 HTTPS 证书校验（本机代理拦截、自签证书站点用；只对信任的站点勾）</label>
-      <div class="hint">提示「证书校验失败 / self-signed certificate in certificate chain」多半是本机代理或杀毒软件在做 HTTPS 拦截。优先把该站点设为代理直连；实在不行再勾这项。</div>
-    </details>
-    <div class="progress-shell"><div class="progress-bar" id="bar"></div></div>
-    <div class="progress-meta">
-      <span id="probeInfo">等待任务</span>
-      <span id="pathInfo"></span>
-    </div>
-  </section>
-
-  <section class="stats">
-    <div class="stat"><div class="k">进度</div><div class="v big" id="pct">0.0%</div></div>
-    <div class="stat"><div class="k">瞬时速度</div><div class="v" id="speed">—</div></div>
-    <div class="stat"><div class="k">已下载</div><div class="v" id="done">—</div></div>
-    <div class="stat"><div class="k">剩余时间</div><div class="v" id="eta">--:--</div></div>
-    <div class="stat"><div class="k">并发 / 活跃</div><div class="v" id="conc">—</div></div>
-    <div class="stat"><div class="k">平均 / 重试</div><div class="v" id="avg">—</div></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head"><h3>速度曲线</h3><span class="note" id="chartInfo" style="margin:0"></span></div>
-    <canvas id="speedChart"></canvas>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
-      <h3>分块进度</h3>
-      <div class="legend">
-        <span><i style="background:#1b2330"></i>待下载</span>
-        <span><i style="background:#22d3ee"></i>下载中</span>
-        <span><i style="background:#2dd4a7"></i>已完成</span>
-        <span><i style="background:#f87171"></i>失败</span>
+      <div class="logo">MT</div>
+      <div>
+        <h1><span>MTAccel</span> 多线程下载加速器</h1>
+        <p class="sub">自适应并发 · 断点续传 · 完整性校验</p>
       </div>
     </div>
-    <canvas id="chunkMap"></canvas>
-  </section>
+    <div class="topbar-right">
+      <span class="conn" id="conn" data-s="ok"><i></i><span id="connText">本地服务已连接</span></span>
+      <span class="badge" id="badge" data-s="idle"><i class="dot"></i><span id="badgeText">空闲</span></span>
+    </div>
+  </header>
 
-  <section class="card">
-    <div class="card-head"><h3>策略探测（自动寻找最佳并发）</h3><span class="note" id="stratInfo" style="margin:0"></span></div>
-    <div id="strategyList"><div class="note">尚未开始</div></div>
-  </section>
+  <main>
+    <section class="card hero">
+      <div class="input-row">
+        <div class="field-lite">
+          <label for="url">下载链接</label>
+          <div class="url-wrap">
+            <input type="text" id="url" placeholder="https://example.com/file.iso" spellcheck="false" autocomplete="off">
+            <button class="paste-btn" id="pasteBtn" title="从剪贴板粘贴链接">粘贴</button>
+          </div>
+        </div>
+        <div class="field-lite">
+          <label for="outName">保存文件名 <span class="opt">可空</span></label>
+          <input type="text" id="outName" placeholder="自动识别" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="startBtn">开始下载</button>
+          <button class="btn btn-ghost" id="stopBtn" disabled>停止</button>
+          <button class="btn btn-ghost btn-sm" id="openDirBtn" title="在资源管理器中打开下载目录">打开目录</button>
+        </div>
+      </div>
 
-  <section class="card settings">
-    <div class="field">
-      <label>最大并发 <span class="val" id="concVal">32</span></label>
-      <input type="range" id="concRange" min="1" max="64" value="32">
+      <details class="adv">
+        <summary>高级 · 自定义请求头 / 证书校验（需要登录或防盗链的链接）</summary>
+        <textarea id="headersInput" spellcheck="false" placeholder="每行一条，格式 Name: value&#10;例如：&#10;Cookie: session=xxxxx&#10;Referer: https://example.com/"></textarea>
+        <div class="hint">浏览器能下、这里却提示「需要登录」或「拿不到文件大小」，多半是缺 Cookie。在浏览器按 F12 → Network → 找到该请求 → Copy as cURL，把 <code>Cookie:</code> 整行贴进来。</div>
+        <label class="chk"><input type="checkbox" id="insecureInput"> 忽略 HTTPS 证书校验（本机代理拦截、自签证书站点用；只对信任的站点勾）</label>
+        <div class="hint">提示「证书校验失败 / self-signed certificate in certificate chain」通常是小机代理或杀毒软件在做 HTTPS 拦截。优先把该站点设为代理直连；实在不行再勾此项。</div>
+      </details>
+
+      <div class="banner" id="errorBanner" hidden role="alert">
+        <span class="ico">!</span>
+        <span class="txt" id="errorText"></span>
+        <button class="x" id="errorClose" title="关闭">×</button>
+      </div>
+
+      <div class="progress-head">
+        <div class="pct" id="pct" aria-live="polite">0.0%</div>
+        <div class="progress-meta">
+          <div class="chips" id="probeChips">
+            <span class="chip">等待任务</span>
+          </div>
+          <div class="path" id="pathInfo" title=""></div>
+        </div>
+      </div>
+      <div class="progress-shell" id="progressShell" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-bar" id="bar"></div>
+      </div>
+      <div class="progress-foot">
+        <span>文件大小 <b id="fileSize">—</b></span>
+        <span class="sep"></span>
+        <span>当前 <b id="speedNow">—</b></span>
+        <span class="sep"></span>
+        <span id="etaNow">剩余 --:--</span>
+      </div>
+    </section>
+
+    <section class="stats" aria-label="下载指标">
+      <div class="stat"><div class="k">瞬时速度</div><div class="v" id="speed">—</div><div class="s" id="speedSub">当前下载速率</div></div>
+      <div class="stat"><div class="k">已下载</div><div class="v" id="done">—</div><div class="s" id="doneSub">等待开始</div></div>
+      <div class="stat"><div class="k">剩余时间</div><div class="v" id="eta">--:--</div><div class="s" id="etaSub">已用 0s</div></div>
+      <div class="stat"><div class="k">并发 / 活跃</div><div class="v" id="conc">—</div><div class="s" id="concSub">自适应上限</div></div>
+      <div class="stat"><div class="k">本次平均</div><div class="v" id="avg">—</div><div class="s" id="avgSub">异常 0</div></div>
+      <div class="stat"><div class="k">峰值速度</div><div class="v" id="peak">—</div><div class="s">窗口 60s</div></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <div class="card-head">
+          <h2>速度曲线</h2>
+          <span class="note" id="chartInfo">等待数据</span>
+        </div>
+        <canvas id="speedChart"></canvas>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>任务信息</h2>
+          <button class="mini-btn" id="copyUrlBtn">复制链接</button>
+        </div>
+        <div id="taskInfo"><div class="info-empty">开始下载后显示任务详情</div></div>
+      </section>
     </div>
-    <div class="field">
-      <label>限速 <span class="val" id="limitVal">不限</span></label>
-      <input type="range" id="limitRange" min="0" max="50" value="0" step="1">
-    </div>
-    <div class="field">
-      <label>校验 Hash（可选，如 sha256:abc…）</label>
-      <input type="text" id="hashInput" placeholder="sha256:… 或 md5:…" spellcheck="false">
-    </div>
-  </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>分块进度</h2>
+        <div class="legend">
+          <span class="lg"><i style="background:#1b2534"></i>待下载 <b id="cPending">0</b></span>
+          <span class="lg"><i style="background:#22d3ee"></i>下载中 <b id="cActive">0</b></span>
+          <span class="lg"><i style="background:#2dd4a7"></i>已完成 <b id="cDone">0</b></span>
+          <span class="lg"><i style="background:#f87171"></i>失败 <b id="cFailed">0</b></span>
+        </div>
+      </div>
+      <canvas id="chunkMap"></canvas>
+      <div class="chunk-foot">
+        <span id="chunkInfo">等待分块规划</span>
+        <span id="chunkHint">动态队列 · 先完成的分块不会等待慢块</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>策略探测</h2>
+        <span class="note" id="stratInfo">尚未开始</span>
+      </div>
+      <div class="strategy-head">
+        <span>阶段</span><span>并发</span><span>速度</span><span>增益</span><span>说明</span>
+      </div>
+      <div id="strategyList"><div class="empty">尚未开始</div></div>
+    </section>
+
+    <section class="card settings">
+      <div class="field">
+        <label for="concRange">最大并发 <span class="val" id="concVal">32</span></label>
+        <input type="range" id="concRange" min="1" max="64" value="32">
+        <div class="quick" id="concQuick">
+          <button data-v="8">8</button><button data-v="16">16</button>
+          <button data-v="32">32</button><button data-v="48">48</button><button data-v="64">64</button>
+        </div>
+        <div class="hint">爬坡阶段从 1 开始自动试到该上限。</div>
+      </div>
+      <div class="field">
+        <label for="limitRange">限速 <span class="val" id="limitVal">不限</span></label>
+        <input type="range" id="limitRange" min="0" max="50" value="0" step="1">
+        <div class="quick" id="limitQuick">
+          <button data-v="0">不限</button><button data-v="1">1</button><button data-v="5">5</button>
+          <button data-v="10">10</button><button data-v="20">20</button><button data-v="50">50</button>
+        </div>
+        <div class="hint">单位 MB/s，运行中修改会立即生效。</div>
+      </div>
+      <div class="field">
+        <label for="hashInput">校验 Hash <span class="opt">可选</span></label>
+        <input type="text" id="hashInput" placeholder="sha256:… 或直接粘贴摘要" spellcheck="false" autocomplete="off">
+        <div class="hint">支持 <code>md5:</code> / <code>sha1:</code> / <code>sha256:</code> 前缀，也可按摘要长度自动识别。下载完成后顺序校验。</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>最近下载</h2>
+        <button class="mini-btn" id="clearHistory">清空</button>
+      </div>
+      <div id="historyList"><div class="info-empty">暂无记录</div></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>MTAccel <code id="verText">v0.1.0</code> · 仅监听 <code>127.0.0.1</code>，数据不离开本机</span>
+    <span>Enter 开始 · Esc 停止 · 设置自动保存</span>
+  </footer>
 </div>
-<div class="toast" id="toast"></div>
+
+<div class="toast" id="toast" role="status"></div>
 
 <script>
 (function(){
   "use strict";
   const $ = (id) => document.getElementById(id);
   const MONO = getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  const LS = {
+    conc:'mtaccel.conc', limit:'mtaccel.limit', insecure:'mtaccel.insecure',
+    history:'mtaccel.history',
+  };
+  const MAX_SAMPLES = 300;          // 0.2s 一条 ≈ 60s
 
   const S = {
-    status: 'idle',
-    mode: 'parallel',
-    total: 0,
-    confirmed: 0,
-    totalChunks: 0,
-    chunks: null,
-    chunkDirty: true,
-    samples: [],
-    peak: 0,
-    strategy: [],
-    done: null,
-    maxC: 32,
-    probe: null,
-    speed: 0,
+    status:'idle', mode:'parallel',
+    total:0, confirmed:0, totalChunks:0, chunks:null,
+    counts:[0,0,0,0],               // 待下载 / 下载中 / 已完成 / 失败
+    chunkDirty:true, samples:[], peak:0, strategy:[],
+    done:null, probe:null, task:null,
+    url:'', output:'', path:'', limit:0, maxC:32,
+    errors:0, elapsed:0, verify:null,
+    pausedUrl:'', pausedOut:'', activeUrl:'',
   };
 
   // ---------- 格式化 ----------
@@ -238,100 +483,417 @@
     const u = ['B','KB','MB','GB','TB'];
     let v = Number(n), i = 0;
     while (v >= 1024 && i < u.length-1){ v /= 1024; i++; }
-    return (i === 0 ? Math.round(v) : v.toFixed(2)) + ' ' + u[i];
+    if (i === 0) return Math.round(v) + ' B';
+    const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+    return s + ' ' + u[i];
   }
   function fmtSpeed(n){ return n > 0 ? fmtBytes(n) + '/s' : '—'; }
-  function fmtEta(s){
+  function fmtDur(s){
     if (s === null || s === undefined || !isFinite(s) || s < 0) return '--:--';
     s = Math.round(s);
     const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
-    return h > 0 ? `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`
-                 : `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+    if (h > 0) return h + ':' + String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
+    if (m > 0) return m + ':' + String(sec).padStart(2,'0');
+    return sec + 's';
   }
+  function baseName(p){
+    if (!p) return '';
+    const s = String(p).replace(/\\/g, '/');
+    return s.slice(s.lastIndexOf('/') + 1);
+  }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function safe(fn){ try { fn(); } catch (e) { /* UI 增强失败不影响主流程 */ } }
 
   // ---------- 状态 ----------
   const STATUS_TEXT = {
-    idle:'空闲', probing:'探测中', running:'下载中', done:'已完成', paused:'已暂停', error:'出错'
+    idle:'空闲', probing:'探测中', running:'下载中', verifying:'校验中',
+    done:'已完成', paused:'已暂停', error:'出错',
   };
   function setStatus(s){
     S.status = s;
     const badge = $('badge');
     badge.dataset.s = s;
-    $('badgeText').textContent = STATUS_TEXT[s] || s;
-    const running = (s === 'running' || s === 'probing');
-    $('startBtn').disabled = running;
-    $('stopBtn').disabled = !running;
+    const txt = STATUS_TEXT[s] || s;
+    $('badgeText').textContent = txt;
+    document.title = 'MTAccel' + (s === 'idle' ? ' · 多线程下载加速器' : ' · ' + txt);
+    const busy = (s === 'running' || s === 'probing' || s === 'verifying');
+    $('startBtn').disabled = busy;
+    $('stopBtn').disabled = !busy;
+    updateStartLabel();
+  }
+  function updateStartLabel(){
+    const btn = $('startBtn');
+    const busy = (S.status === 'running' || S.status === 'probing' || S.status === 'verifying');
+    const same = S.status === 'paused' && S.pausedUrl && S.pausedUrl === $('url').value.trim();
+    if (busy) {
+      btn.textContent = S.status === 'probing' ? '探测中…' : S.status === 'verifying' ? '校验中…' : '下载中…';
+    } else if (same) {
+      btn.textContent = '继续下载';
+    } else if (S.status === 'done') {
+      btn.textContent = '再次下载';
+    } else {
+      btn.textContent = '开始下载';
+    }
+  }
+  function setConn(ok){
+    const el = $('conn');
+    el.dataset.s = ok ? 'ok' : 'down';
+    $('connText').textContent = ok ? '本地服务已连接' : '连接断开，正在重连…';
   }
 
+  let toastTimer = null;
   function toast(msg, kind){
     const t = $('toast');
     t.textContent = msg;
     t.className = 'toast show' + (kind ? ' ' + kind : '');
-    clearTimeout(t._h);
-    t._h = setTimeout(() => { t.className = 'toast'; }, 4200);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast'; }, 4200);
+  }
+  function setError(msg){
+    if (!msg) return;
+    $('errorText').textContent = msg;
+    $('errorBanner').hidden = false;
+  }
+  function clearError(){ $('errorBanner').hidden = true; }
+
+  // ---------- 探测信息 / 任务信息 ----------
+  function chip(label, value, cls){
+    return '<span class="chip' + (cls ? ' ' + cls : '') + '">' + esc(label) +
+      (value ? ' <b>' + esc(value) + '</b>' : '') + '</span>';
+  }
+  function renderProbe(){
+    const p = S.probe;
+    const box = $('probeChips');
+    if (!p || !p.url) { box.innerHTML = '<span class="chip">等待任务</span>'; return; }
+    const bits = [
+      chip('大小', fmtBytes(p.size)),
+      chip('Range', p.accept_ranges ? '支持' : '不支持', p.accept_ranges ? 'ok' : 'warn'),
+    ];
+    if (p.single_speed) bits.push(chip('单连接', fmtSpeed(p.single_speed)));
+    if (p.filename) bits.push(chip('文件名', p.filename));
+    if (p.etag) bits.push(chip('ETag', String(p.etag).slice(0, 18)));
+    else if (p.last_modified) bits.push(chip('Last-Modified', String(p.last_modified).slice(0, 22)));
+    if (p.content_type) bits.push(chip('类型', String(p.content_type).split(';')[0]));
+    if (p.note) bits.push('<span class="chip warn note">提示：' + esc(p.note) + '</span>');
+    box.innerHTML = bits.join('');
   }
 
-  // ---------- 事件处理 ----------
-  function handle(ev){
-    switch(ev.type){
-      case 'state':
-        if (ev.state === 'done') { /* 由 done 事件处理 */ }
-        else setStatus(ev.state || 'idle');
-        break;
-      case 'probe': {
-        S.probe = ev;
-        if (ev.filename && !$('outName').value.trim()) $('outName').value = ev.filename;
-        const bits = [];
-        bits.push('大小 ' + fmtBytes(ev.size));
-        bits.push(ev.accept_ranges ? '支持 Range' : '不支持 Range');
-        if (ev.single_speed) bits.push('单连接 ' + fmtSpeed(ev.single_speed));
-        if (ev.etag) bits.push('ETag ' + String(ev.etag).slice(0,18));
-        if (ev.note) bits.push(ev.note);
-        $('probeInfo').textContent = bits.join('  ·  ');
-        break;
+  function row(dt, dd, cls, title){
+    return '<dt>' + esc(dt) + '</dt><dd' + (cls ? ' class="' + cls + '"' : '') +
+      (title ? ' title="' + esc(title) + '"' : '') + '>' + dd + '</dd>';
+  }
+  function renderTask(){
+    const t = S.task || {};
+    const p = S.probe || {};
+    const box = $('taskInfo');
+    $('copyUrlBtn').hidden = !t.url;
+    if (!t.url && !S.path) { box.innerHTML = '<div class="info-empty">开始下载后显示任务详情</div>'; return; }
+    const parts = [];
+    const out = S.path || t.output || '';
+    const size = (S.total || t.size || p.size);
+    if (t.url) parts.push(row('链接', '<span title="' + esc(t.url) + '">' + esc(t.url) + '</span>', 'urlval', t.url));
+    if (out) {
+      parts.push(row('保存位置',
+        '<span class="pathlink" title="' + esc(out) + '" data-open="1">' + esc(out) + '</span>', 'pathval', out));
+    }
+    if (size) parts.push(row('文件大小', esc(fmtBytes(size))));
+    if (p.content_type) parts.push(row('内容类型', esc(String(p.content_type).split(';')[0])));
+    if (p.accept_ranges) parts.push(row('Range / ETag',
+      esc(p.accept_ranges ? '支持' : '不支持') + (p.etag ? ' · ' + esc(String(p.etag).slice(0, 26)) : '')));
+    if (S.mode === 'single') parts.push(row('分块方案', '服务器不支持 Range，单流下载'));
+    else if (S.totalChunks) parts.push(row('分块方案',
+      esc(S.totalChunks + ' 块 × ' + fmtBytes(t.chunk_size || (size ? Math.ceil(size / S.totalChunks) : 0)))));
+    if (t.resumed && t.total_chunks) parts.push(row('续传', '已完成 ' + esc(t.done_chunks || '') + ' / ' + esc(t.total_chunks) + ' 块'));
+    if (t.verify_algo) {
+      let v = String(t.verify_algo).toUpperCase();
+      if (S.verify && S.verify.percent != null) v += ' · 校验 ' + S.verify.percent.toFixed(0) + '%';
+      else if (S.status === 'done') v += ' · 已通过';
+      parts.push(row('完整性校验', esc(v)));
+    }
+    if (t.max_concurrency) parts.push(row('并发上限', esc(t.max_concurrency + (t.speed_limit ? ' · 限速 ' + fmtBytes(t.speed_limit) + '/s' : ''))));
+    if (t.elapsed) parts.push(row('本次耗时', esc(fmtDur(t.elapsed) + ' · 平均 ' + fmtSpeed(t.avg_speed))));
+    if (t.error) parts.push(row('错误', '<span style="color:var(--err)">' + esc(t.error) + '</span>', 'wrap'));
+    box.innerHTML = parts.length ? '<dl class="info-list">' + parts.join('') + '</dl>'
+      : '<div class="info-empty">开始下载后显示任务详情</div>';
+  }
+
+  // ---------- 指标 ----------
+  function renderStats(p){
+    p = p || {};
+    const total = p.total || S.total || 0;
+    const confirmed = p.confirmed != null ? p.confirmed : S.confirmed;
+    const speed = p.speed || 0;
+    const avg = p.avg_speed || 0;
+    const peak = Math.max(S.peak, p.peak_speed || 0, p.speed || 0);
+    S.peak = peak;
+    S.errors = p.errors || S.errors;
+    S.elapsed = p.elapsed || S.elapsed;
+
+    $('speed').textContent = fmtSpeed(speed);
+    $('speedSub').textContent = peak ? '峰值 ' + fmtSpeed(peak) : '当前下载速率';
+    $('done').textContent = confirmed ? fmtBytes(confirmed) : '—';
+    $('doneSub').textContent = total ? '共 ' + fmtBytes(total) : '等待开始';
+    $('eta').textContent = fmtDur(p.eta);
+    $('etaSub').textContent = '已用 ' + (S.elapsed ? fmtDur(S.elapsed) : '0s');
+    $('conc').textContent = (p.concurrency || '—') + ' / ' + (p.active || 0);
+    $('concSub').textContent = '上限 ' + (S.maxC || '—');
+    $('avg').textContent = fmtSpeed(avg);
+    $('avgSub').textContent = '异常 ' + (S.errors || 0);
+    $('peak').textContent = fmtSpeed(peak);
+    $('chartInfo').textContent = peak ? '峰值 ' + fmtSpeed(peak) + ' · 窗口 60s' : '等待数据';
+    $('fileSize').textContent = total ? fmtBytes(total) : '—';
+    $('speedNow').textContent = fmtSpeed(speed);
+    $('etaNow').textContent = '剩余 ' + fmtDur(p.eta);
+  }
+  function setBar(pct){
+    pct = Math.max(0, Math.min(100, Number(pct) || 0));
+    $('bar').style.width = pct.toFixed(2) + '%';
+    $('pct').textContent = pct.toFixed(1) + '%';
+    $('progressShell').setAttribute('aria-valuenow', pct.toFixed(1));
+  }
+
+  function resetView(){
+    S.samples = []; S.peak = 0; S.strategy = [];
+    S.mode = 'parallel';
+    S.totalChunks = 0; S.chunks = null; S.counts = [0,0,0,0]; S.chunkDirty = true;
+    S.done = null; S.confirmed = 0; S.total = 0; S.path = '';
+    S.errors = 0; S.elapsed = 0; S.verify = null; S.probe = null; S.task = null;
+    setBar(0);
+    $('speed').textContent = '—'; $('speedSub').textContent = '当前下载速率';
+    $('done').textContent = '—'; $('doneSub').textContent = '等待开始';
+    $('eta').textContent = '--:--'; $('etaSub').textContent = '已用 0s';
+    $('conc').textContent = '—'; $('concSub').textContent = '上限 ' + (S.maxC || '—');
+    $('avg').textContent = '—'; $('avgSub').textContent = '异常 0';
+    $('peak').textContent = '—';
+    $('fileSize').textContent = '—'; $('speedNow').textContent = '—'; $('etaNow').textContent = '剩余 --:--';
+    $('chartInfo').textContent = '等待数据';
+    setPath('');
+    renderProbe(); renderTask(); renderStrategy(); updateChunkLegend(); updateChunkInfo();
+  }
+
+  function setPath(p){
+    S.path = p || '';
+    const el = $('pathInfo');
+    el.textContent = S.path || '';
+    el.className = 'path' + (S.path ? ' pathlink' : '');
+    el.title = S.path || '';
+  }
+
+  // ---------- 分块 ----------
+  function updateChunkLegend(){
+    $('cPending').textContent = S.counts[0] || 0;
+    $('cActive').textContent = S.counts[1] || 0;
+    $('cDone').textContent = S.counts[2] || 0;
+    $('cFailed').textContent = S.counts[3] || 0;
+  }
+  function updateChunkInfo(){
+    if (S.mode === 'single') {
+      $('chunkInfo').textContent = '单流模式 · 服务器不支持 Range';
+      $('chunkHint').textContent = '无法分块，速度受单连接限制';
+    } else if (!S.totalChunks) {
+      $('chunkInfo').textContent = '等待分块规划';
+      $('chunkHint').textContent = '动态队列 · 先完成的分块不会等待慢块';
+    } else {
+      $('chunkInfo').textContent = (S.counts[2] || 0) + ' / ' + S.totalChunks + ' 块完成';
+      $('chunkHint').textContent = S.counts[1] ? '正在下载 ' + S.counts[1] + ' 块' : '动态队列 · 先完成的分块不会等待慢块';
+    }
+  }
+  function setChunk(i, v){
+    if (!S.chunks || i < 0 || i >= S.chunks.length) return;
+    const old = S.chunks[i];
+    if (old === v) return;
+    S.counts[old] = Math.max(0, (S.counts[old] || 0) - 1);
+    S.counts[v] = (S.counts[v] || 0) + 1;
+    S.chunks[i] = v;
+    S.chunkDirty = true;
+    updateChunkLegend();
+  }
+
+  // ---------- 策略 ----------
+  function renderStrategy(){
+    const box = $('strategyList');
+    if (!S.strategy.length) { box.innerHTML = '<div class="empty">尚未开始</div>'; return; }
+    const rows = S.strategy.slice(-40).reverse().map(e => {
+      const ramp = e.phase === 'ramp';
+      let gain = '—', cls = '';
+      if (typeof e.gain === 'number') {
+        gain = (e.gain * 100).toFixed(0) + '%';
+        if (e.gain < 0.15) cls = ' neg';
       }
+      return '<div class="srow">' +
+        '<span class="stag ' + (ramp ? 'ramp' : 'aimd') + '">' + (ramp ? '爬坡' : '稳态') + '</span>' +
+        '<span class="snum">' + esc(e.concurrency) + ' 并发</span>' +
+        '<span class="snum">' + esc(fmtSpeed(e.speed)) + '</span>' +
+        '<span class="sgain' + cls + '">' + gain + '</span>' +
+        '<span class="sreason" title="' + esc(e.reason || '') + '">' + esc(e.reason || '') + '</span>' +
+        '</div>';
+    }).join('');
+    box.innerHTML = rows;
+  }
+
+  // ---------- 最近下载 ----------
+  function loadHistory(){
+    try {
+      const a = JSON.parse(localStorage.getItem(LS.history) || '[]');
+      return Array.isArray(a) ? a.slice(0, 12) : [];
+    } catch (e) { return []; }
+  }
+  function saveHistory(a){
+    try { localStorage.setItem(LS.history, JSON.stringify(a.slice(0, 12))); } catch (e) {}
+  }
+  function addHistory(entry){
+    if (!entry || !entry.url) return;
+    const a = loadHistory().filter(x => !(x.url === entry.url && x.path === entry.path));
+    a.unshift(entry);
+    saveHistory(a);
+    renderHistory();
+  }
+  function renderHistory(){
+    const a = loadHistory();
+    const box = $('historyList');
+    if (!a.length) { box.innerHTML = '<div class="info-empty">暂无记录</div>'; return; }
+    box.innerHTML = a.map((h, i) =>
+      '<div class="hrow" data-i="' + i + '" title="点击填入此任务">' +
+        '<div><div class="hn">' + esc(h.name || baseName(h.url)) + '</div>' +
+          '<div class="hu">' + esc(h.url) + '</div></div>' +
+        '<div class="hm">' + esc(fmtBytes(h.size)) + (h.at ? ' · ' + new Date(h.at).toLocaleString('zh-CN', {hour12:false}) : '') + '</div>' +
+        '<button class="hx" data-del="' + i + '" title="删除">×</button>' +
+      '</div>').join('');
+  }
+  function useHistory(i){
+    const a = loadHistory();
+    const h = a[i];
+    if (!h) return;
+    $('url').value = h.url;
+    $('outName').value = h.name || '';
+    S.url = h.url;
+    updateStartLabel();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ---------- 事件 ----------
+  function handle(ev){
+    const replay = !!ev._replay;
+    switch (ev.type) {
+      case 'state':
+        if (ev.state === 'done') break;
+        setStatus(ev.state || 'idle');
+        if (ev.state === 'paused') {
+          S.pausedUrl = $('url').value.trim();
+          S.pausedOut = $('outName').value.trim();
+          updateStartLabel();
+          if (!replay) toast('已暂停 · 重新开始同一任务可续传', '');
+        }
+        if (ev.state === 'running') clearError();
+        break;
+
+      case 'probe':
+        S.probe = ev;
+        if (ev.url) {
+          S.activeUrl = S.activeUrl || ev.url;
+          if (!$('url').value) { $('url').value = ev.url; S.url = ev.url; updateStartLabel(); }
+        }
+        S.task = Object.assign({}, S.task, { url: ev.url || S.url });
+        renderProbe(); renderTask();
+        break;
+
       case 'plan': {
         S.mode = ev.mode;
         S.total = ev.size || 0;
         S.totalChunks = ev.total_chunks || 0;
         S.chunks = ev.total_chunks ? new Uint8Array(ev.total_chunks) : null;
+        S.counts = [S.totalChunks, 0, 0, 0];
         S.chunkDirty = true;
-        if (ev.mode === 'single') {
-          $('stratInfo').textContent = '服务器不支持 Range，退化为单流下载';
-        } else {
-          $('stratInfo').textContent = `${ev.total_chunks} 块 × ${fmtBytes(ev.chunk_size)}`
-            + (ev.resumed ? ` · 续传（已完成 ${ev.done_chunks} 块）` : '');
-        }
-        $('pathInfo').textContent = '';
+        S.task = Object.assign({}, S.task, {
+          mode: ev.mode, size: ev.size, total_chunks: ev.total_chunks,
+          chunk_size: ev.chunk_size, resumed: ev.resumed, done_chunks: ev.done_chunks,
+          output: ev.path || (S.task && S.task.output),
+        });
+        if (ev.path) setPath(ev.path);
+        $('stratInfo').textContent = ev.mode === 'single'
+          ? '服务器不支持 Range，退化为单流下载'
+          : (ev.total_chunks + ' 块 × ' + fmtBytes(ev.chunk_size) +
+             (ev.resumed ? ' · 续传 ' + ev.done_chunks + ' 块' : ''));
+        updateChunkLegend(); updateChunkInfo(); renderTask();
         break;
       }
+
       case 'chunk': {
-        if (!S.chunks || ev.i >= S.chunks.length) break;
-        S.chunks[ev.i] = ev.s === 'done' ? 2 : ev.s === 'active' ? 1 : ev.s === 'failed' ? 3 : 0;
-        S.chunkDirty = true;
+        const v = ev.s === 'done' ? 2 : ev.s === 'active' ? 1 : ev.s === 'failed' ? 3 : 0;
+        setChunk(ev.i, v);
+        updateChunkInfo();
         break;
       }
-      case 'progress': updateProgress(ev); break;
-      case 'strategy': addStrategy(ev); break;
+
+      case 'progress':
+        updateProgress(ev);
+        break;
+
+      case 'strategy':
+        S.strategy.push(ev);
+        if (S.strategy.length > 80) S.strategy.shift();
+        renderStrategy();
+        break;
+
       case 'verify':
-        if (ev.stage === 'size') toast('校验文件大小…');
+        S.verify = ev;
+        if (ev.stage === 'size') { setStatus('verifying'); if (!replay) toast('校验文件大小…'); }
         else if (ev.stage === 'hash') {
-          $('probeInfo').textContent = `校验 Hash ${ev.percent ? ev.percent.toFixed(0) + '%' : '…'}`;
+          setStatus('verifying');
+          if (S.task) { S.task.verify_algo = S.task.verify_algo || 'sha256'; renderTask(); }
         }
         break;
-      case 'done':
+      case 'done': {
         S.done = ev;
         S.confirmed = ev.size || S.confirmed;
         S.total = ev.size || S.total;
+        S.elapsed = ev.elapsed || S.elapsed;
         setStatus('done');
-        $('bar').style.width = '100%';
-        $('pct').textContent = '100.0%';
-        $('pathInfo').textContent = ev.path;
-        toast('下载完成 · 平均 ' + fmtSpeed(ev.avg_speed) + ' · 峰值 ' + fmtSpeed(ev.peak_speed), 'ok');
+        setBar(100);
+        $('done').textContent = fmtBytes(ev.size);
+        $('doneSub').textContent = '共 ' + fmtBytes(ev.size);
+        $('eta').textContent = '00:00';
+        $('etaSub').textContent = '已用 ' + fmtDur(ev.elapsed);
+        $('speed').textContent = '—';
+        $('speedSub').textContent = '峰值 ' + fmtSpeed(ev.peak_speed);
+        $('avg').textContent = fmtSpeed(ev.avg_speed);
+        $('avgSub').textContent = '异常 ' + (S.errors || 0);
+        $('peak').textContent = fmtSpeed(ev.peak_speed);
+        $('conc').textContent = '—';
+        $('concSub').textContent = '任务结束';
+        $('speedNow').textContent = '—';
+        $('etaNow').textContent = '已完成';
+        if (S.totalChunks) {
+          S.chunks = new Uint8Array(S.totalChunks).fill(2);
+          S.counts = [0, 0, S.totalChunks, 0];
+          updateChunkLegend(); updateChunkInfo();
+        }
+        S.task = Object.assign({}, S.task, {
+          output: ev.path, size: ev.size, elapsed: ev.elapsed,
+          avg_speed: ev.avg_speed, peak_speed: ev.peak_speed,
+        });
+        setPath(ev.path);
+        renderTask();
+        clearError();
+        if (!replay) {
+          addHistory({
+            url: S.activeUrl || (S.task && S.task.url) || S.url || '',
+            name: baseName(ev.path),
+            path: ev.path,
+            size: ev.size,
+            at: Date.now(),
+          });
+          toast('下载完成 · 平均 ' + fmtSpeed(ev.avg_speed) + ' · 峰值 ' + fmtSpeed(ev.peak_speed), 'ok');
+        }
         break;
+      }
+
       case 'error':
         setStatus('error');
-        toast(ev.message || '未知错误', 'err');
+        setError(ev.message || '未知错误');
+        if (!replay) toast(ev.message || '未知错误', 'err');
         break;
     }
   }
@@ -339,56 +901,20 @@
   function updateProgress(p){
     S.total = p.total || S.total;
     S.confirmed = p.confirmed || 0;
-    S.speed = p.speed || 0;
-    S.peak = Math.max(S.peak, p.speed || 0);
+    S.elapsed = p.elapsed || S.elapsed;
+    S.errors = p.errors || 0;
+    S.limit = p.speed_limit || S.limit;
     S.samples.push(p.speed || 0);
-    if (S.samples.length > 240) S.samples.shift();
-
-    if (S.status !== 'done') setStatus('running');
-    const pct = p.percent || 0;
-    $('bar').style.width = pct.toFixed(2) + '%';
-    $('pct').textContent = pct.toFixed(1) + '%';
-    $('speed').textContent = fmtSpeed(p.speed);
-    $('done').textContent = fmtBytes(p.confirmed) + ' / ' + fmtBytes(p.total);
-    $('eta').textContent = fmtEta(p.eta);
-    $('conc').textContent = (p.concurrency || '-') + ' / ' + (p.active || 0);
-    $('avg').textContent = fmtSpeed(p.avg_speed) + ' · ' + (p.errors || 0);
-    $('chartInfo').textContent = '峰值 ' + fmtSpeed(S.peak) + ' · 窗口 60s';
+    if (S.samples.length > MAX_SAMPLES) S.samples.shift();
+    if (S.status !== 'done' && S.status !== 'paused' && S.status !== 'error' && S.status !== 'verifying') setStatus('running');
+    renderStats(p);
+    setBar(p.percent || 0);
+    if (S.task) {
+      S.task.size = S.total;
+      S.task.peak_speed = Math.max(S.task.peak_speed || 0, p.peak_speed || 0);
+      S.task.avg_speed = p.avg_speed || S.task.avg_speed;
+    }
   }
-
-  function addStrategy(ev){
-    S.strategy.push(ev);
-    if (S.strategy.length > 60) S.strategy.shift();
-    renderStrategy();
-  }
-
-  function renderStrategy(){
-    const box = $('strategyList');
-    if (!S.strategy.length) { box.innerHTML = '<div class="note">尚未开始</div>'; return; }
-    const rows = S.strategy.slice(-24).reverse().map(e => {
-      const phase = e.phase === 'ramp' ? 'ramp' : 'aimd';
-      const tagTxt = phase === 'ramp' ? '爬坡' : '稳态';
-      let gain = '—';
-      let gainCls = '';
-      if (typeof e.gain === 'number') {
-        gain = (e.gain * 100).toFixed(0) + '%';
-        if (e.gain < 0.15) gainCls = ' neg';
-      }
-      return `<div class="srow">
-        <span class="stag ${phase}">${tagTxt}</span>
-        <span class="snum">${e.concurrency} 并发</span>
-        <span class="snum">${fmtSpeed(e.speed)}</span>
-        <span class="sgain${gainCls}">${gain}</span>
-        <span class="sreason" title="${escapeAttr(e.reason || '')}">${escapeHtml(e.reason || '')}</span>
-      </div>`;
-    }).join('');
-    box.innerHTML = rows;
-  }
-
-  function escapeHtml(s){
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-  function escapeAttr(s){ return escapeHtml(s); }
 
   // ---------- 绘制：速度曲线 ----------
   const speedCanvas = $('speedChart');
@@ -402,42 +928,70 @@
     }
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return {ctx, w, h};
+    return { ctx, w, h };
   }
 
   function drawSpeed(){
-    const {ctx, w, h} = fitCanvas(speedCanvas);
+    const { ctx, w, h } = fitCanvas(speedCanvas);
     ctx.clearRect(0, 0, w, h);
+    const padL = 8, padR = 46, padT = 12, padB = 20;
+    const W = w - padL - padR, H = h - padT - padB;
+
+    const displayMax = Math.max(S.peak, S.limit || 0, 1);
+    const top = displayMax * 1.15;
 
     // 网格
     ctx.strokeStyle = 'rgba(255,255,255,.045)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i <= 4; i++) {
-      const y = (h / 5) * i;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + (H / 3) * i;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + W, y); ctx.stroke();
     }
 
     const pts = S.samples;
     if (pts.length < 2) {
-      ctx.fillStyle = 'rgba(123,138,159,.6)';
-      ctx.font = '13px ' + MONO;
-      ctx.fillText('等待数据…', 14, h/2 + 5);
+      ctx.fillStyle = 'rgba(131,148,171,.6)';
+      ctx.font = '12.5px ' + MONO;
+      ctx.textAlign = 'center';
+      ctx.fillText('等待数据…', padL + W/2, padT + H/2 + 4);
       return;
     }
 
-    const maxV = Math.max(S.peak, 1) * 1.15;
+    // 右侧刻度
+    ctx.fillStyle = 'rgba(131,148,171,.7)';
+    ctx.font = '10.5px ' + MONO;
+    ctx.textAlign = 'left';
+    const fmtAxis = v => v >= 1048576 ? (v/1048576).toFixed(1) + 'M'
+      : v >= 1024 ? Math.round(v/1024) + 'K' : (v > 0 ? Math.round(v) : '0');
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + (H / 3) * i;
+      ctx.fillText(fmtAxis(top * (1 - i / 3)), padL + W + 7, y + 3);
+    }
+
+    // 限速线
+    if (S.limit > 0) {
+      const y = padT + H - Math.min(H, (S.limit / top) * H);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(251,191,36,.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + W, y); ctx.stroke();
+      ctx.fillStyle = 'rgba(251,191,36,.8)';
+      ctx.fillText('限速 ' + fmtSpeed(S.limit), padL + 5, Math.max(padT + 10, y - 5));
+      ctx.restore();
+    }
+
     const n = pts.length;
-    const xAt = i => (i / (n - 1)) * w;
-    const yAt = v => h - Math.min(h, (v / maxV) * h);
+    const xAt = i => padL + (i / (n - 1)) * W;
+    const yAt = v => padT + H - Math.min(H, (v / top) * H);
 
     // 面积
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(34,211,238,.32)');
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + H);
+    grad.addColorStop(0, 'rgba(34,211,238,.30)');
     grad.addColorStop(1, 'rgba(34,211,238,0)');
     ctx.beginPath();
-    ctx.moveTo(0, h);
+    ctx.moveTo(xAt(0), padT + H);
     for (let i = 0; i < n; i++) ctx.lineTo(xAt(i), yAt(pts[i]));
-    ctx.lineTo(w, h);
+    ctx.lineTo(xAt(n-1), padT + H);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
@@ -452,58 +1006,63 @@
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(34,211,238,.65)';
+    ctx.shadowColor = 'rgba(34,211,238,.6)';
     ctx.shadowBlur = 8;
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // 峰值标注
-    ctx.fillStyle = 'rgba(123,138,159,.75)';
-    ctx.font = '11.5px ' + MONO;
-    ctx.fillText(fmtSpeed(maxV / 1.15), 8, 14);
+    // 当前点
+    const cx = xAt(n - 1), cy = yAt(pts[n - 1]);
+    ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#22d3ee'; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(34,211,238,.16)'; ctx.fill();
+
+    // 时间轴
+    ctx.fillStyle = 'rgba(84,100,122,.9)';
+    ctx.font = '10.5px ' + MONO;
+    ctx.textAlign = 'left';
+    ctx.fillText('-60s', padL, h - 5);
+    ctx.textAlign = 'right';
+    ctx.fillText('现在', padL + W, h - 5);
   }
 
   // ---------- 绘制：分块热力图 ----------
   function drawChunks(){
     if (!S.chunkDirty) return;
     S.chunkDirty = false;
-    const {ctx, w, h} = fitCanvas(chunkCanvas);
+    const { ctx, w, h } = fitCanvas(chunkCanvas);
     ctx.clearRect(0, 0, w, h);
-
     const n = S.totalChunks;
     if (!n || !S.chunks) {
-      ctx.fillStyle = 'rgba(123,138,159,.6)';
-      ctx.font = '13px ' + MONO;
-      ctx.fillText(S.mode === 'single' ? '服务器不支持 Range，单流模式无分块' : '等待分块规划…', 14, h/2 + 5);
+      ctx.fillStyle = 'rgba(131,148,171,.55)';
+      ctx.font = '12.5px ' + MONO;
+      ctx.textAlign = 'center';
+      ctx.fillText(S.mode === 'single' ? '服务器不支持 Range，单流模式无分块' : '等待分块规划…', w/2, h/2 + 4);
       return;
     }
-
-    const pad = 8;
+    const pad = 10;
     const W = w - pad*2, H = h - pad*2;
     const cols = Math.max(1, Math.ceil(Math.sqrt(n * W / H)));
     const rows = Math.max(1, Math.ceil(n / cols));
     const cw = W / cols, ch = H / rows;
-    const gap = cw > 4 ? 1.2 : 0.35;
-
-    const COLORS = ['#1b2330', '#22d3ee', '#2dd4a7', '#f87171'];
+    const gap = cw > 5 ? 1.4 : cw > 2 ? 0.7 : 0.25;
+    const COLORS = ['#1b2534', '#22d3ee', '#2dd4a7', '#f87171'];
     for (let i = 0; i < n; i++) {
       const r = Math.floor(i / cols), c = i % cols;
       const x = pad + c * cw, y = pad + r * ch;
       ctx.fillStyle = COLORS[S.chunks[i]] || COLORS[0];
       ctx.fillRect(x, y, Math.max(1, cw - gap), Math.max(1, ch - gap));
     }
-
-    // 完成率
-    let done = 0;
-    for (let i = 0; i < n; i++) if (S.chunks[i] === 2) done++;
-    ctx.fillStyle = 'rgba(123,138,159,.8)';
-    ctx.font = '11.5px ' + MONO;
-    ctx.fillText(`${done}/${n} 块完成`, pad + 2, 12);
   }
 
-  function loop(){
-    drawSpeed();
-    drawChunks();
+  let lastDraw = 0;
+  function loop(ts){
+    if (!ts || ts - lastDraw >= 100) {
+      lastDraw = ts || 0;
+      drawSpeed();
+      drawChunks();
+    }
     requestAnimationFrame(loop);
   }
 
@@ -511,8 +1070,8 @@
   async function post(url, body){
     const r = await fetch(url, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body || {})
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.message || j.error || ('HTTP ' + r.status));
@@ -531,22 +1090,42 @@
     return Object.keys(out).length ? out : undefined;
   }
 
+  async function copyText(text, label){
+    try {
+      await navigator.clipboard.writeText(text);
+      toast((label || '已复制'), 'ok');
+    } catch (e) {
+      toast('复制失败，请手动选择文本', 'err');
+    }
+  }
+
+  async function pasteLink(){
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t) { $('url').value = t.trim(); S.url = t.trim(); updateStartLabel(); }
+      else toast('剪贴板是空的', '');
+    } catch (e) {
+      $('url').focus();
+      toast('浏览器拒绝了剪贴板读取，请按 Ctrl+V 粘贴', '');
+    }
+  }
+
   async function startDownload(){
     const url = $('url').value.trim();
     if (!url) { toast('请先粘贴下载链接', 'err'); return; }
     if (!/^https?:\/\//i.test(url)) { toast('只支持 http/https 直链', 'err'); return; }
-
-    S.samples = []; S.peak = 0; S.strategy = [];
-    S.totalChunks = 0; S.chunks = null; S.chunkDirty = true; S.done = null;
-    renderStrategy();
+    S.url = url;
+    S.activeUrl = url;
+    S.output = $('outName').value.trim();
+    resetView();
+    clearError();
     setStatus('probing');
-    $('probeInfo').textContent = '正在探测服务器能力…';
-    $('bar').style.width = '0%';
-    $('pct').textContent = '0.0%';
+    $('probeChips').innerHTML = '<span class="chip">正在探测服务器能力…</span>';
+    updateStartLabel();
 
     const body = {
       url,
-      output: $('outName').value.trim() || undefined,
+      output: S.output || undefined,
       headers: parseHeaders($('headersInput').value),
       insecure: $('insecureInput').checked,
       max_concurrency: Number($('concRange').value),
@@ -555,17 +1134,27 @@
     };
     try {
       const j = await post('/api/start', body);
-      if (j.output) $('pathInfo').textContent = j.output;
+      if (j.output) setPath(j.output);
     } catch (e) {
       setStatus('error');
+      setError(e.message);
       toast('启动失败：' + e.message, 'err');
+    }
+  }
+
+  async function openDir(){
+    try {
+      const j = await post('/api/reveal', S.path ? { path: S.path } : {});
+      if (j && j.ok === false) toast(j.message || '打开目录失败', 'err');
+    } catch (e) {
+      toast('打开目录失败：' + e.message, 'err');
     }
   }
 
   async function stopDownload(){
     try {
       const j = await post('/api/stop', {});
-      toast(j.message || '已停止', 'ok');
+      toast(j.message || '已停止', j.ok === false ? '' : 'ok');
     } catch (e) {
       toast('停止失败：' + e.message, 'err');
     }
@@ -577,47 +1166,145 @@
     try {
       await post('/api/config', {
         max_concurrency: c,
-        speed_limit: lim ? lim * 1024 * 1024 : null
+        speed_limit: lim ? lim * 1024 * 1024 : null,
       });
     } catch (e) { /* 空闲时忽略 */ }
+  }
+
+  // ---------- 设置 ----------
+  function setLimitUi(v){
+    v = Number(v) || 0;
+    $('limitRange').value = v;
+    $('limitVal').textContent = v ? v + ' MB/s' : '不限';
+    S.limit = v * 1024 * 1024;
+    document.querySelectorAll('#limitQuick button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === v));
+  }
+  function setConcUi(v){
+    v = Number(v) || 32;
+    $('concRange').value = v;
+    $('concVal').textContent = v;
+    S.maxC = v;
+    $('concSub').textContent = '上限 ' + v;
+    document.querySelectorAll('#concQuick button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === v));
+  }
+  function persistSettings(){
+    try {
+      localStorage.setItem(LS.conc, String($('concRange').value));
+      localStorage.setItem(LS.limit, String($('limitRange').value));
+      localStorage.setItem(LS.insecure, $('insecureInput').checked ? '1' : '0');
+    } catch (e) {}
   }
 
   // ---------- 绑定 ----------
   $('startBtn').addEventListener('click', startDownload);
   $('stopBtn').addEventListener('click', stopDownload);
+  $('openDirBtn').addEventListener('click', openDir);
+  $('pathInfo').addEventListener('click', () => { if (S.path) openDir(); });
+  $('pasteBtn').addEventListener('click', pasteLink);
+  $('copyUrlBtn').addEventListener('click', () => copyText(S.url || ($('url').value.trim()), '链接已复制'));
+  $('errorClose').addEventListener('click', clearError);
+  $('clearHistory').addEventListener('click', () => { saveHistory([]); renderHistory(); });
+
   $('url').addEventListener('keydown', e => { if (e.key === 'Enter') startDownload(); });
-
-  $('concRange').addEventListener('input', e => {
-    $('concVal').textContent = e.target.value;
-    S.maxC = Number(e.target.value);
+  $('url').addEventListener('input', e => { S.url = e.target.value.trim(); updateStartLabel(); });
+  $('outName').addEventListener('input', e => { S.output = e.target.value.trim(); updateStartLabel(); });
+  $('url').addEventListener('dragover', e => { e.preventDefault(); });
+  $('url').addEventListener('drop', e => {
+    e.preventDefault();
+    const t = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').trim();
+    if (t) { $('url').value = t; S.url = t; updateStartLabel(); }
   });
-  $('concRange').addEventListener('change', pushConfig);
 
-  $('limitRange').addEventListener('input', e => {
-    const v = Number(e.target.value);
-    $('limitVal').textContent = v ? v + ' MB/s' : '不限';
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('stopBtn').disabled) stopDownload();
   });
-  $('limitRange').addEventListener('change', pushConfig);
+
+  $('concRange').addEventListener('input', e => setConcUi(e.target.value));
+  $('concRange').addEventListener('change', () => { persistSettings(); pushConfig(); });
+  $('limitRange').addEventListener('input', e => setLimitUi(e.target.value));
+  $('limitRange').addEventListener('change', () => { persistSettings(); pushConfig(); });
+  $('insecureInput').addEventListener('change', persistSettings);
+
+  $('concQuick').addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (!b) return;
+    setConcUi(b.dataset.v); persistSettings(); pushConfig();
+  });
+  $('limitQuick').addEventListener('click', e => {
+    const b = e.target.closest('button[data-v]');
+    if (!b) return;
+    setLimitUi(b.dataset.v); persistSettings(); pushConfig();
+  });
+
+  $('taskInfo').addEventListener('click', e => {
+    if (e.target.closest('[data-open]')) openDir();
+  });
+  $('historyList').addEventListener('click', e => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      const a = loadHistory(); a.splice(Number(del.dataset.del), 1); saveHistory(a); renderHistory();
+      return;
+    }
+    const row = e.target.closest('[data-i]');
+    if (row) useHistory(Number(row.dataset.i));
+  });
+
+  // 恢复设置
+  safe(() => {
+    const c = localStorage.getItem(LS.conc);
+    setConcUi(c || 32);
+    const l = localStorage.getItem(LS.limit);
+    setLimitUi(l != null ? l : 0);
+    if (localStorage.getItem(LS.insecure) === '1') $('insecureInput').checked = true;
+  });
 
   // ---------- SSE ----------
+  let warned = false;
   function connect(){
     const es = new EventSource('/api/events');
+    es.onopen = () => {
+      setConn(true);
+      if (warned) { warned = false; toast('已重新连接本地服务', 'ok'); }
+    };
     es.onmessage = (m) => {
       let ev;
       try { ev = JSON.parse(m.data); } catch (e) { return; }
       handle(ev);
     };
-    es.onerror = () => { /* EventSource 自动重连 */ };
+    es.onerror = () => {
+      setConn(false);
+      if (!warned) { warned = true; toast('与本地服务的连接断开，正在重连…', 'err'); }
+    };
   }
 
-  // 初始化：读一次状态，若是完成态则补齐路径
-  fetch('/api/state').then(r => r.json()).then(j => {
-    if (j && j.progress && j.progress.total) updateProgress(j.progress);
-  }).catch(() => {});
-
+  // ---------- 初始化 ----------
   setStatus('idle');
-  connect();
+  renderProbe(); renderTask(); renderHistory(); updateChunkLegend(); updateChunkInfo();
   requestAnimationFrame(loop);
+  connect();
+
+  fetch('/api/state').then(r => r.json()).then(j => {
+    if (!j) return;
+    if (j.version) $('verText').textContent = 'v' + j.version;
+    if (j.task) {
+      S.task = j.task;
+      if (j.task.url) S.activeUrl = j.task.url;
+      if (j.task.url && !$('url').value) $('url').value = j.task.url;
+      if (j.task.output && !$('outName').value) $('outName').value = baseName(j.task.output);
+      S.url = $('url').value.trim();
+      S.output = $('outName').value.trim();
+    }
+    if (j.probe) { S.probe = j.probe; renderProbe(); }
+    if (j.status && j.status !== 'idle') setStatus(j.status);
+    if (j.last_done) setPath(j.last_done);
+    else if (j.task && j.task.output) setPath(j.task.output);
+    else if (j.download_dir) setPath(j.download_dir);
+    if (j.status === 'error' && j.last_error) { setError(j.last_error); toast(j.last_error, 'err'); }
+    // 已完成时终态统计由回放的 done 事件负责，避免用最后一条 progress 把「—」又盖回去
+    if (j.progress && j.progress.total && j.status !== 'done') updateProgress(j.progress);
+    renderTask();
+  }).catch(() => {});
 })();
 </script>
 </body>
