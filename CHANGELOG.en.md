@@ -14,6 +14,13 @@ Day-to-day changes go under `[Unreleased]`; on release, turn it into
 
 <!-- Append changes for the next release here -->
 
+### Added
+
+- Rust rewrite of the desktop engine, local web server and CLI: a single ~2.7 MB exe with no Python/aiohttp runtime; HTTP endpoints, SSE event protocol and HTML panel stay unchanged
+- Rust parity for Range chunks / single-stream fallback / resume / token-bucket limit / whole-file hash / CookieJar / insecure TLS / live config
+- Release build uses LTO + strip; `build.rs` embeds the icon and version info
+- Rust unit tests (planner, resume compatibility, token bucket, hash, filenames, Content-Disposition)
+
 ### Fixed
 
 - Rate limiting was ignored in single-stream mode (servers without Range support)
@@ -36,6 +43,7 @@ Day-to-day changes go under `[Unreleased]`; on release, turn it into
 - Concurrency / speed limit / "ignore certificate errors" are remembered in `localStorage`
 - Finished stats are completed to 100%, ETA resets to zero, and `Esc` requests a stop
 - Relative output paths are constrained to the download directory; auto-detected filenames are sanitized for Windows
+- Small files are no longer forced into 4MB chunks; they use one chunk equal to the file size, making the plan and progress accurate
 
 ## [0.2.0] - 2026-11-27
 

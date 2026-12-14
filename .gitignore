@@ -15,6 +15,9 @@ __pycache__/
 .venv/
 venv/
 
+# ---- Rust ----
+rust/target/
+
 # ---- 本机私有 / Agent 工具目录 ----
 .skills/
 Ian上传/

@@ -8,6 +8,7 @@ A self-tuning multi-threaded downloader for Windows and Android — probes the s
 
 - 纯本地运行，不经过任何第三方服务器
 - 零前端依赖：面板是单文件 HTML，引擎用 SSE 推事件
+- **Rust 引擎**：单文件 exe 约 2.7 MB，不需要 Python 运行时；Python 版保留作参考与回归对照
 - 引擎层与界面层完全解耦，方便替换实现
 - Windows（exe / 源码）与 Android 平板（APK）共用同一套面板与事件协议
 
@@ -19,38 +20,52 @@ A self-tuning multi-threaded downloader for Windows and Android — probes the s
 
 从 [Releases](../../releases) 下载 `MTAccel.exe`，双击即可，不需要安装 Python。
 
-浏览器会自动打开面板，下载的文件存到 exe 旁边的 `downloads\` 文件夹。
+浏览器会自动打开面板，下载的文件存到 exe 旁边的 `downloads\` 文件夹。当前 exe 是 Rust 版，单文件约 2.7 MB。
 
-### 方式二：从源码运行
+### 方式二：从源码运行（Rust）
 
 ```bash
-git clone <repo-url>
-cd MTAccel
+cargo build --release --manifest-path rust/Cargo.toml
+
+# 启动面板（默认 127.0.0.1:8765）
+./rust/target/release/mtaccel.exe
+
+# 或者直接下文件
+./rust/target/release/mtaccel.exe "https://example.com/big.iso" -o big.iso
+```
+
+### 方式三：从源码运行（Python 参考实现，旧）
+
+```bash
 pip install -r requirements.txt
 python app/server.py
 ```
 
 Windows 用户也可以双击 `安装依赖.bat`（自动装依赖）→ `启动面板.bat`（启动面板）。
 
-### 方式三：命令行
+### 方式四：命令行（Rust）
 
 ```bash
-python app/cli.py "https://example.com/big.iso" -o big.iso
-python app/cli.py "https://example.com/big.iso" --threads 32 --limit 10M
-python app/cli.py "https://example.com/private.zip" -H "Cookie: session=xxx"
-python app/cli.py "https://example.com/big.iso" --hash sha256
+mtaccel.exe "https://example.com/big.iso" -o big.iso
+mtaccel.exe "https://example.com/big.iso" --threads 32 --limit 10M
+mtaccel.exe "https://example.com/private.zip" -H "Cookie: session=xxx"
+mtaccel.exe "https://example.com/big.iso" --hash sha256:abcd...
 ```
 
 | 参数 | 说明 |
 |---|---|
-| `-o, --output` | 输出路径（省略则从 URL 推断） |
+| `-o, --output` | 输出路径（省略则从 URL / Content-Disposition 推断） |
 | `--threads` | 最大并发（默认 32，引擎会在 1→32 之间自己爬坡找最佳值） |
 | `--chunk` | 强制分块大小（如 `8M`，默认自动规划） |
 | `--limit` | 限速（如 `10M`、`500K`） |
 | `-H` | 自定义请求头，可重复，格式 `Name: value` |
-| `--hash` | 完成后校验整体 hash（`md5`/`sha1`/`sha256`） |
+| `--hash` | 完成后校验整体 hash（`md5`/`sha1`/`sha256`，可带前缀） |
+| `--insecure` | 跳过 HTTPS 证书校验（本机代理拦截时用） |
+| `--port` / `--download-dir` / `--no-browser` | 面板端口 / 下载目录 / 不自动开浏览器 |
 
-### 方式四：安卓平板（APK）
+旧的 `python app/cli.py` 仍可用，参数语义一致。
+
+### 方式五：安卓平板（APK）
 
 从 [Releases](../../releases) 下载 `MTAccel-android-0.1.0.apk`，拷到平板安装即可，不需要装任何运行环境。
 
@@ -146,7 +161,21 @@ ETag 优先，没有 ETag 才用 Last-Modified 兜底。
 
 ```
 MTAccel/
-├─ core/                 引擎层（与界面完全解耦）
+├─ rust/                 Rust 版（当前 exe 的实现）
+│  ├─ src/
+│  │  ├─ probe.rs         预检：HEAD + Range 探针、能力识别
+│  │  ├─ planner.rs       分块规划
+│  │  ├─ writer.rs        预分配文件
+│  │  ├─ resume.rs        sidecar 续传记录（位串压缩）
+│  │  ├─ scheduler.rs     动态并发闸门 + 爬坡/AIMD 控制器
+│  │  ├─ bucket.rs        全局令牌桶限速
+│  │  ├─ engine.rs        主循环：worker、重试退避、事件流
+│  │  ├─ verify.rs        长度校验 + 整体 hash
+│  │  ├─ server.rs        axum 面板服务 + SSE + JSON 接口
+│  │  ├─ cli.rs           命令行界面
+│  │  └─ main.rs          参数解析与入口
+│  └─ Cargo.toml
+├─ core/                 Python 参考实现（与界面完全解耦，旧）
 │  ├─ probe.py           预检：HEAD + Range 探针、能力识别
 │  ├─ planner.py         分块规划
 │  ├─ writer.py          预分配文件、每个 worker 独立写句柄
@@ -155,10 +184,10 @@ MTAccel/
 │  ├─ engine.py          主循环：worker、重试退避、事件流
 │  └─ verify.py          长度校验 + 整体 hash
 ├─ app/
-│  ├─ cli.py             命令行界面（rich）
-│  ├─ server.py          面板服务（aiohttp.web + SSE）
-│  └─ web/index.html     单文件前端（零依赖）
-├─ tests/
+│  ├─ cli.py             命令行界面（rich，Python 旧版）
+│  ├─ server.py          面板服务（aiohttp.web + SSE，Python 旧版）
+│  └─ web/index.html     单文件前端（Rust / Python 共用）
+├─ tests/                Python 参考实现的测试与 mock 源站
 │  ├─ mock_server.py     可配速/配连接数/可关 Range 的模拟源站
 │  ├─ run_bench.py       直接驱动引擎打印策略决策
 │  ├─ test_engine.py     续传 / 全量 / 限速 三用例（自包含）
@@ -180,21 +209,23 @@ MTAccel/
 └─ requirements.txt
 ```
 
-**分层原则**：`core/` 只通过事件字典对外说话，CLI 和 Web 都是订阅者。所以以后用 Rust 重写引擎时，前端一行都不用改。
+**分层原则**：引擎只通过事件字典对外说话，CLI 和 Web 都是订阅者。当前的 Rust 版就是按这个原则重写的：HTML 面板、HTTP 接口、SSE 事件协议一行未改，直接替换了 Python 引擎与服务层。
 
 ### 事件协议
 
 | type | 关键字段 | 含义 |
 |---|---|---|
-| `probe` | size / accept_ranges / ttfb / single_speed / note | 预检结果 |
-| `plan` | chunk_size / total_chunks / resumed | 分块方案 |
-| `chunk` | i / s（`started`/`done`/`failed`） | 单块状态（画热力图用） |
-| `strategy` | level / speed / reason / phase | 策略决策（爬坡/AIMD 每一步） |
-| `progress` | done_bytes / total / speed / active / errors | 进度心跳（默认 200ms） |
-| `verify` | stage / ok / detail | 校验进度 |
-| `state` | state（`running`/`paused`/`done`/`error`） | 生命周期 |
-| `error` | msg | 致命错误 |
-| `done` | path / bytes / seconds / avg_speed / peak_speed | 完成汇总 |
+| `probe` | size / accept_ranges / ttfb / single_speed / filename / note | 预检结果 |
+| `plan` | mode / size / chunk_size / total_chunks / resumed / done_chunks / path | 分块方案 |
+| `chunk` | i / s（`active`/`done`/`failed`） / w | 单块状态（画热力图用） |
+| `strategy` | phase / concurrency / speed / gain / reason / t | 策略决策（爬坡/AIMD 每一步） |
+| `progress` | downloaded / confirmed / total / percent / speed / avg_speed / peak_speed / eta / active / concurrency / errors / elapsed | 进度心跳（默认 200ms） |
+| `verify` | stage（`size`/`hash`） / done / total / percent | 校验进度 |
+| `state` | state（`probing`/`running`/`paused`/`done`/`error`） | 生命周期 |
+| `error` | message | 致命错误 |
+| `done` | path / size / elapsed / avg_speed / peak_speed / strategy | 完成汇总 |
+
+SSE 事件带 `id:`；重连时服务端按 `Last-Event-ID` 只回放增量，并在回放事件上加 `_replay: true`，避免前端重复弹提示。HTTP 接口保持 `/api/start`、`/api/stop`、`/api/config`、`/api/state`、`/api/events`、`/api/reveal` 六个端点。
 
 ---
 
@@ -205,12 +236,29 @@ MTAccel/
 3. **签名 URL 过期后不能自动刷新**。链接过期需要重新提供；如果源站 ETag 也变了，引擎会判定为新文件从头下载（这是正确行为，避免拼坏文件）。
 4. **单任务模型**。面板同时只跑一个下载，没有队列。
 5. **服务器返回压缩编码时会退化为单流**。引擎强制 `Accept-Encoding: identity` 来保证字节偏移正确，但少数服务器无视这个头，此时只能单流跑。
-6. **需要登录态的分享链接**。飞书、坚果云这类分享直链在未登录时会 302 到登录页，服务端在那里下发匿名访客 cookie，带着它回到原链接才放行。桌面版（aiohttp）默认带 CookieJar，所以直接能下；安卓版也内置了 CookieJar，走同样的匿名访客流程。如果站点要求的是真实账号登录，服务端会返回 `Login Required`，此时在面板「高级 · 自定义请求头」里粘贴浏览器 Cookie（F12 → Network → 选中该请求 → Copy as cURL，取其中的 `-H 'Cookie: ...'`）即可。
+6. **需要登录态的分享链接**。飞书、坚果云这类分享直链在未登录时会 302 到登录页，服务端在那里下发匿名访客 cookie，带着它回到原链接才放行。Rust 版（reqwest CookieJar）和 Python 版（aiohttp CookieJar）都默认带 Cookie，所以直接能下；安卓版也内置了 CookieJar，走同样的匿名访客流程。如果站点要求的是真实账号登录，服务端会返回 `Login Required`，此时在面板「高级 · 自定义请求头」里粘贴浏览器 Cookie（F12 → Network → 选中该请求 → Copy as cURL，取其中的 `-H 'Cookie: ...'`）即可。
 7. 遇到 Cloudflare 五秒盾、验证码类站点会失败——那需要浏览器行为，不是下载器能解决的。
 
 ---
 
 ## 开发与测试
+
+### Rust 版（当前）
+
+```bash
+# 单元测试（规划、续传兼容、令牌桶、Hash、文件名等）
+cargo test --manifest-path rust/Cargo.toml
+
+# 面板 + 引擎手动联调：先起 mock 源站，再跑 Rust
+python tests/mock_server.py --size 200M --per-conn 5M --port 8899
+cargo run --manifest-path rust/Cargo.toml -- --no-browser --port 8765
+
+# 命令行直接测
+cargo run --manifest-path rust/Cargo.toml -- "http://127.0.0.1:8899/file.bin" -o temp/test.bin --threads 16
+python tests/mock_server.py --no-range --port 8899    # 模拟不支持 Range 的服务器
+```
+
+### Python 参考实现（旧）
 
 ```bash
 pip install -r requirements.txt
@@ -229,10 +277,23 @@ python tests/boot_check.py
 
 # 单独起一个模拟源站手动测
 python tests/mock_server.py --size 200M --per-conn 5M --conn-limit 4 --total 20M --port 8899
-python tests/mock_server.py --no-range --port 8899    # 模拟不支持 Range 的服务器
+python tests/mock_server.py --no-range --port 8899
 ```
 
 ## 打包 exe
+
+### Rust（推荐）
+
+```powershell
+cd rust
+cargo build --release
+# 产物：rust/target/release/mtaccel.exe，约 2.7 MB
+# 重命名为 MTAccel.exe 即可分发
+```
+
+release 配置已开启 LTO、strip 和 `panic=abort`；`build.rs` 会从 Windows SDK 找 `rc.exe` 写入图标和版本信息。
+
+### Python（旧）
 
 ```powershell
 pip install pyinstaller
@@ -255,10 +316,11 @@ pyinstaller --onefile --name MTAccel --icon icon.ico \
 ## Roadmap
 
 - ~~Android 平板版（APK）~~ ✅ 已完成（v0.1.0，Kotlin + 内嵌本地服务 + WebView 复用面板）
+- ~~用 Rust 重写桌面引擎与服务层~~ ✅ 已完成（v0.2.0，单文件 exe，HTTP/SSE 协议不变）
 - 安卓端断点续传（当前只支持单次完整下载）
 - 多任务队列 + 面板任务列表
 - 「策略对比实验」模式：一次跑 1/2/4/8/16 并发，自动出对比图
-- 用 Rust 重写 `core/`（前端与事件协议不变，直接替换）
+- 把安卓引擎也迁到 Rust（NDK / UniFFI）
 
 ## License
 

@@ -8,6 +8,7 @@
 
 - Runs entirely on your machine, no third-party servers
 - Zero front-end dependencies: the panel is a single HTML file, the engine pushes SSE events
+- **Rust engine**: a single ~2.7 MB exe with no Python runtime; the Python version stays as a reference implementation
 - Engine and UI are fully decoupled, so either side can be replaced
 - Windows (exe / source) and Android tablet (APK) share the same panel and event protocol
 
@@ -15,38 +16,52 @@
 
 ### 1. Run the exe (recommended)
 
-Download `MTAccel.exe` from Releases and double-click it — no Python required. The panel opens in your browser and downloads land in `downloads\` next to the exe.
+Download `MTAccel.exe` from Releases and double-click it — no Python required. The panel opens in your browser and downloads land in `downloads\` next to the exe. The current exe is the Rust build (~2.7 MB).
 
-### 2. Run from source
+### 2. Run from source (Rust)
 
 ```bash
-git clone <repo-url>
-cd MTAccel
+cargo build --release --manifest-path rust/Cargo.toml
+
+# panel (127.0.0.1:8765 by default)
+./rust/target/release/mtaccel.exe
+
+# or download directly
+./rust/target/release/mtaccel.exe "https://example.com/big.iso" -o big.iso
+```
+
+### 3. Run from source (Python reference, legacy)
+
+```bash
 pip install -r requirements.txt
 python app/server.py
 ```
 
 On Windows you can also double-click `安装依赖.bat` (install deps) then `启动面板.bat` (start panel).
 
-### 3. Command line
+### 4. Command line (Rust)
 
 ```bash
-python app/cli.py "https://example.com/big.iso" -o big.iso
-python app/cli.py "https://example.com/big.iso" --threads 32 --limit 10M
-python app/cli.py "https://example.com/private.zip" -H "Cookie: session=xxx"
-python app/cli.py "https://example.com/big.iso" --hash sha256
+mtaccel.exe "https://example.com/big.iso" -o big.iso
+mtaccel.exe "https://example.com/big.iso" --threads 32 --limit 10M
+mtaccel.exe "https://example.com/private.zip" -H "Cookie: session=xxx"
+mtaccel.exe "https://example.com/big.iso" --hash sha256:abcd...
 ```
 
 | Flag | Description |
 |---|---|
-| `-o, --output` | Output path (inferred from the URL if omitted) |
+| `-o, --output` | Output path (inferred from the URL / Content-Disposition if omitted) |
 | `--threads` | Max concurrency (default 32; the engine ramps up from 1 to find the sweet spot) |
 | `--chunk` | Force a chunk size (e.g. `8M`; auto-planned by default) |
 | `--limit` | Rate limit (e.g. `10M`, `500K`) |
 | `-H` | Extra request header, repeatable, `Name: value` |
-| `--hash` | Verify the whole file afterwards (`md5` / `sha1` / `sha256`) |
+| `--hash` | Verify the whole file afterwards (`md5` / `sha1` / `sha256`, optional prefix) |
+| `--insecure` | Skip HTTPS certificate validation (local TLS-intercepting proxy) |
+| `--port` / `--download-dir` / `--no-browser` | Panel port / download directory / do not open a browser |
 
-### 4. Android tablet (APK)
+The legacy `python app/cli.py` still works with the same flags.
+
+### 5. Android tablet (APK)
 
 Download `MTAccel-android-0.1.0.apk` from Releases and install it. No runtime needed.
 
@@ -113,19 +128,27 @@ ETag is preferred; Last-Modified is the fallback.
 
 ```
 MTAccel/
-├─ core/                  engine (fully decoupled from the UI)
-│  ├─ probe.py            HEAD + Range probe, capability detection
-│  ├─ planner.py          chunk planning
-│  ├─ writer.py           file preallocation, per-worker write handles
-│  ├─ resume.py           sidecar resume record (bitstring)
-│  ├─ scheduler.py        dynamic concurrency gate + ramp/AIMD controller
-│  ├─ engine.py           main loop: workers, retry backoff, event stream
-│  └─ verify.py           length check + whole-file hash
+├─ rust/                  Rust implementation (what the current exe uses)
+│  ├─ src/
+│  │  ├─ probe.rs           HEAD + Range probe, capability detection
+│  │  ├─ planner.rs         chunk planning
+│  │  ├─ writer.rs          file preallocation
+│  │  ├─ resume.rs          sidecar resume record (bitstring)
+│  │  ├─ scheduler.rs       dynamic concurrency gate + ramp/AIMD controller
+│  │  ├─ bucket.rs          global token bucket
+│  │  ├─ engine.rs          main loop: workers, retry backoff, event stream
+│  │  ├─ verify.rs          length check + whole-file hash
+│  │  ├─ server.rs          axum panel server + SSE + JSON API
+│  │  ├─ cli.rs             command-line interface
+│  │  └─ main.rs            argument parsing and entry point
+│  └─ Cargo.toml
+├─ core/                  Python reference engine (fully decoupled, legacy)
+│  ├─ probe.py / planner.py / writer.py / resume.py / scheduler.py / engine.py / verify.py
 ├─ app/
-│  ├─ cli.py              CLI (rich)
-│  ├─ server.py           panel server (aiohttp.web + SSE)
-│  └─ web/index.html      single-file front end
-├─ tests/                 mock origin, benchmark, engine and panel tests
+│  ├─ cli.py              CLI (rich, Python legacy)
+│  ├─ server.py           panel server (aiohttp.web + SSE, Python legacy)
+│  └─ web/index.html      single-file front end (shared by Rust and Python)
+├─ tests/                 mock origin, benchmark, engine and panel tests (Python)
 ├─ android/               Android port (Kotlin, standalone Gradle project)
 ├─ icon.ico
 ├─ 安装依赖.bat
@@ -134,7 +157,7 @@ MTAccel/
 └─ requirements.txt
 ```
 
-**Layering**: `core/` talks only through event dicts; CLI and Web are subscribers. A Rust rewrite of the engine would need no front-end change.
+**Layering**: the engine talks only through event dicts; CLI and Web are subscribers. The Rust version was written against exactly this contract — the HTML panel, HTTP endpoints and SSE protocol are unchanged, and only the engine/server layer was replaced.
 
 ## Known limitations
 
@@ -147,6 +170,22 @@ MTAccel/
 7. Cloudflare five-second challenges and captchas will fail — that needs a browser, not a downloader.
 
 ## Development
+
+### Rust (current)
+
+```bash
+cargo test --manifest-path rust/Cargo.toml
+
+# manual panel + engine test: start the mock origin first, then Rust
+python tests/mock_server.py --size 200M --per-conn 5M --port 8899
+cargo run --manifest-path rust/Cargo.toml -- --no-browser --port 8765
+
+# CLI
+cargo run --manifest-path rust/Cargo.toml -- "http://127.0.0.1:8899/file.bin" -o temp/test.bin --threads 16
+python tests/mock_server.py --no-range --port 8899
+```
+
+### Python reference (legacy)
 
 ```bash
 pip install -r requirements.txt
@@ -162,6 +201,18 @@ python tests/mock_server.py --no-range --port 8899   # simulate a server without
 
 ## Packaging
 
+### Rust (recommended)
+
+```powershell
+cd rust
+cargo build --release
+# output: rust/target/release/mtaccel.exe, about 2.7 MB
+```
+
+The release profile enables LTO, strip and `panic=abort`; `build.rs` embeds the icon and version info using `rc.exe` from the Windows SDK.
+
+### Python (legacy)
+
 ```powershell
 pip install pyinstaller
 pyinstaller --onefile --name MTAccel --icon icon.ico `
@@ -173,10 +224,11 @@ Output in `dist/`, around 10 MB. The packaged `server.py` points static assets a
 ## Roadmap
 
 - ~~Android tablet app (APK)~~ ✅ done (v0.1.0, Kotlin + embedded local server + WebView)
+- ~~Rewrite the desktop engine and server in Rust~~ ✅ done (v0.2.0, single exe, unchanged HTTP/SSE protocol)
 - Android resume support (currently single-shot downloads)
 - Multi-task queue and a task list in the panel
 - "Strategy comparison" mode: run 1/2/4/8/16 concurrency in one go and plot the results
-- Rewrite `core/` in Rust (front end and event protocol unchanged)
+- Port the Android engine to Rust as well (NDK / UniFFI)
 
 ## Changelog
 
