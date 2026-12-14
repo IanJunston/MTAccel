@@ -10,7 +10,7 @@
 - Zero front-end dependencies: the panel is a single HTML file, the engine pushes SSE events
 - **Rust engine**: a single ~2.7 MB exe with no Python runtime; the Python version stays as a reference implementation
 - Engine and UI are fully decoupled, so either side can be replaced
-- Windows (exe / source) and Android tablet (APK) share the same panel and event protocol
+- Windows (exe / source) and Android tablet (APK) share the same event protocol; the desktop panel is the full version and Android bundles a compact variant
 
 ## Quick Start
 
@@ -70,7 +70,7 @@ Download `MTAccel-android-0.1.0.apk` from Releases and install it. No runtime ne
 - **Background** foreground service with notification progress
 - **Permissions** network and notifications only
 
-The UI is the same HTML: the app runs a local HTTP server bound to `127.0.0.1` and opens it in a WebView, so the panel is unchanged.
+The app runs a local HTTP server bound to `127.0.0.1` and opens a compact panel in a WebView over the same event protocol. Desktop-only controls such as advanced headers, ignore-TLS and open-folder are not included in the Android panel.
 
 Build from source:
 
@@ -224,7 +224,7 @@ Output in `dist/`, around 10 MB. The packaged `server.py` points static assets a
 ## Roadmap
 
 - ~~Android tablet app (APK)~~ ✅ done (v0.1.0, Kotlin + embedded local server + WebView)
-- ~~Rewrite the desktop engine and server in Rust~~ ✅ done (v0.2.0, single exe, unchanged HTTP/SSE protocol)
+- ~~Rewrite the desktop engine and server in Rust~~ ✅ done (v0.3.0, single exe, unchanged HTTP/SSE protocol)
 - Android resume support (currently single-shot downloads)
 - Multi-task queue and a task list in the panel
 - "Strategy comparison" mode: run 1/2/4/8/16 concurrency in one go and plot the results

@@ -7,6 +7,8 @@
 *.html  text eol=lf
 *.txt   text eol=lf
 *.json  text eol=lf
+*.rs    text eol=lf
+*.toml  text eol=lf
 
 # 批处理必须是 CRLF（cmd 解析更稳），且是 GBK 编码，不要做编码转换
 *.bat   text eol=crlf working-tree-encoding=GBK

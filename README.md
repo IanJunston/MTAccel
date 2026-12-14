@@ -10,7 +10,7 @@ A self-tuning multi-threaded downloader for Windows and Android — probes the s
 - 零前端依赖：面板是单文件 HTML，引擎用 SSE 推事件
 - **Rust 引擎**：单文件 exe 约 2.7 MB，不需要 Python 运行时；Python 版保留作参考与回归对照
 - 引擎层与界面层完全解耦，方便替换实现
-- Windows（exe / 源码）与 Android 平板（APK）共用同一套面板与事件协议
+- Windows（exe / 源码）与 Android 平板（APK）共用同一套事件协议；桌面面板是完整版，安卓内置对应的精简面板
 
 ---
 
@@ -74,7 +74,7 @@ mtaccel.exe "https://example.com/big.iso" --hash sha256:abcd...
 - **后台保活**：用前台服务 + 通知栏进度，切到后台也会继续下
 - **权限**：只需要网络和通知，不读你的任何文件
 
-界面和桌面版是同一份 HTML：App 内置一个只监听 `127.0.0.1` 的本地 HTTP 服务，WebView 打开它，所以面板一行都没改。
+界面和桌面版共用同一套事件协议：App 内置一个只监听 `127.0.0.1` 的本地 HTTP 服务，WebView 打开精简版面板。桌面面板新增的「高级请求头 / 忽略证书 / 打开目录」等控件没有下放到安卓版。
 
 从源码构建：
 
@@ -201,7 +201,7 @@ MTAccel/
 │     │  ├─ AppCore.kt       路由、状态、事件广播、导出到系统下载目录
 │     │  ├─ MainActivity.kt  WebView 加载 127.0.0.1 面板
 │     │  └─ DownloadService.kt 前台服务 + 通知栏进度
-│     └─ assets/index.html   与桌面版同一份面板
+│     └─ assets/index.html   安卓精简面板（与桌面共用事件协议）
 ├─ icon.ico
 ├─ 安装依赖.bat
 ├─ 启动面板.bat
@@ -316,7 +316,7 @@ pyinstaller --onefile --name MTAccel --icon icon.ico \
 ## Roadmap
 
 - ~~Android 平板版（APK）~~ ✅ 已完成（v0.1.0，Kotlin + 内嵌本地服务 + WebView 复用面板）
-- ~~用 Rust 重写桌面引擎与服务层~~ ✅ 已完成（v0.2.0，单文件 exe，HTTP/SSE 协议不变）
+- ~~用 Rust 重写桌面引擎与服务层~~ ✅ 已完成（v0.3.0，单文件 exe，HTTP/SSE 协议不变）
 - 安卓端断点续传（当前只支持单次完整下载）
 - 多任务队列 + 面板任务列表
 - 「策略对比实验」模式：一次跑 1/2/4/8/16 并发，自动出对比图

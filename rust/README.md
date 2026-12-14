@@ -1,5 +1,7 @@
 # MTAccel Rust 版
 
+当前版本：`0.3.0`。
+
 桌面端引擎 + 本地 Web 服务 + CLI 的 Rust 实现。默认二进制只包含一个 exe：
 
 - 引擎：`reqwest`（rustls + CookieJar）+ `tokio`

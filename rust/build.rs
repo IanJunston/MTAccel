@@ -31,8 +31,8 @@ fn windows_resource() {
     res.set_icon("../icon.ico");
     res.set("ProductName", "MTAccel");
     res.set("FileDescription", "MTAccel 多线程下载加速器");
-    res.set("FileVersion", "0.2.0.0");
-    res.set("ProductVersion", "0.2.0.0");
+    res.set("FileVersion", "0.3.0.0");
+    res.set("ProductVersion", "0.3.0.0");
     res.set("OriginalFilename", "MTAccel.exe");
     res.set("LegalCopyright", "MIT License");
     if let Err(e) = res.compile() {

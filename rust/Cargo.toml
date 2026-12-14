@@ -1,6 +1,6 @@
 [package]
 name = "mtaccel"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "MTAccel - adaptive multi-threaded downloader"
 license = "MIT"

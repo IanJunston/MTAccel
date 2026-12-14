@@ -14,6 +14,8 @@ Day-to-day changes go under `[Unreleased]`; on release, turn it into
 
 <!-- Append changes for the next release here -->
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
 - Rust rewrite of the desktop engine, local web server and CLI: a single ~2.7 MB exe with no Python/aiohttp runtime; HTTP endpoints, SSE event protocol and HTML panel stay unchanged
