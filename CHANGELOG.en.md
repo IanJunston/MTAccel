@@ -14,6 +14,10 @@ Day-to-day changes go under `[Unreleased]`; on release, turn it into
 
 <!-- Append changes for the next release here -->
 
+### Changed
+
+- Repository housekeeping: removed local build caches (`rust/target`, PyInstaller `build/`, Gradle `.gradle/`, `__pycache__`); upload preview drops from 2.4 GB / 5352 files to about 0.5 MB / 69 files (ignored `dist/` and `.git/` excluded). No functional change to 0.3.0.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
